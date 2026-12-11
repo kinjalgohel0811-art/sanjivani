@@ -2,7 +2,7 @@
 -- discriminator, make authoring doctor-only, and keep clinical fields out of reach
 -- of non-doctors (reception still edits date/time/fee on the same OPD row).
 
--- ─────────────────────── Prescription kind ───────────────────────
+-- ----------------------- Prescription kind -----------------------
 -- Existing rows backfill to 'prescription' automatically.
 alter table prescriptions
   add column kind text not null default 'prescription'
@@ -20,7 +20,7 @@ drop policy if exists change on prescriptions;
 create policy add on prescriptions for insert with check (is_admin());
 create policy change on prescriptions for update using (is_admin()) with check (is_admin());
 
--- ───────────────────── OPD clinical guard ────────────────────────
+-- --------------------- OPD clinical guard ------------------------
 -- True when vitals are SQL null, '{}', or the app's blank object
 -- ({bp:'', pulse/temperature/weight/height/spo2:null}).
 create function opd_clinical_is_empty(v jsonb) returns boolean
@@ -71,7 +71,7 @@ end $$;
 create trigger opd_clinical_guard before insert or update on opd_visits
   for each row execute function guard_opd_clinical();
 
--- ───────────────────────────── Grants ────────────────────────────
+-- ----------------------------- Grants ----------------------------
 -- New functions default to EXECUTE for PUBLIC; keep them internal only.
 revoke execute on function opd_clinical_is_empty(jsonb), guard_opd_clinical()
   from public, anon, authenticated;

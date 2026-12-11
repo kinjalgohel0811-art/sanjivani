@@ -136,7 +136,7 @@ begin
   update products set stock_qty = stock_qty + case when p_type = 'In' then p_qty else -p_qty end where id = p_product_id;
   insert into stock_movements (product_id, type, qty, reason, ref_id, by)
   values (p_product_id, p_type, p_qty, p_reason, p_ref, auth.uid());
-  perform write_audit('Stock ' || lower(p_type::text), format('%s: %s — %s', p.name, p_qty, p_reason));
+  perform write_audit('Stock ' || lower(p_type::text), format('%s: %s - %s', p.name, p_qty, p_reason));
 end $$;
 
 -- Links a login (created in Supabase under Authentication > Users) to a staff record.

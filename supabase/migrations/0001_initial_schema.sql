@@ -1,7 +1,7 @@
 -- Hospital Management System: schema, access helpers and row level security.
 -- Run once on a new Supabase project (SQL Editor, or `supabase db push`).
 
--- ───────────────────────────── Types ─────────────────────────────
+-- ----------------------------- Types -----------------------------
 create type staff_role         as enum ('admin', 'receptionist');
 create type appointment_status as enum ('Booked', 'Arrived', 'In Consultation', 'Completed', 'Cancelled');
 create type ward_type          as enum ('General', 'Private', 'Semi-Private', 'ICU');
@@ -24,7 +24,7 @@ create sequence prescription_seq start 7001;
 create sequence product_seq      start 8001;
 create sequence movement_seq     start 9001;
 
--- ───────────────────────────── Tables ────────────────────────────
+-- ----------------------------- Tables ----------------------------
 -- Login credentials live in Supabase Auth. No passwords are stored here.
 create table profiles (
   id            uuid primary key references auth.users (id) on delete restrict,
@@ -41,7 +41,7 @@ create table profiles (
 create table settings (
   id                            int primary key default 1 check (id = 1),
   hospital_name                 text not null default 'City Hospital',
-  tagline                       text not null default 'OPD · IPD · Pharmacy',
+  tagline                       text not null default 'OPD | IPD | Pharmacy',
   logo                          text not null default '',
   address                       text not null default '',
   phone                         text not null default '',
@@ -263,7 +263,7 @@ create table audit_log (
   detail  text not null
 );
 
--- ───────────────────────── Access helpers ────────────────────────
+-- ------------------------- Access helpers ------------------------
 create function my_role() returns staff_role
 language sql stable security definer set search_path = public as
 $$ select role from profiles where id = auth.uid() and active $$;
@@ -286,7 +286,7 @@ language sql stable security definer set search_path = public as
 $$ select has_module('patients') or has_module('appointments') or has_module('opd') or has_module('ipd')
        or has_module('billing') or has_module('payments') or has_module('analytics') or has_module('products') $$;
 
--- ─────────────────────── Row level security ──────────────────────
+-- ----------------------- Row level security ----------------------
 alter table profiles         enable row level security;
 alter table settings         enable row level security;
 alter table referring_doctors enable row level security;
@@ -362,7 +362,7 @@ create policy change on prescriptions for update using (has_module('opd') or has
 
 create policy read on audit_log for select using (is_admin());
 
--- ───────────────────────────── Grants ────────────────────────────
+-- ----------------------------- Grants ----------------------------
 revoke all on all tables    in schema public from anon, authenticated;
 revoke all on all sequences in schema public from anon, authenticated;
 revoke execute on all functions in schema public from public, anon, authenticated;

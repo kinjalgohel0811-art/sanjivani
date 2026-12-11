@@ -5,18 +5,18 @@
 --
 -- Notes:
 --   * serial_no is a generated column (a copy of id); it MUST be omitted on
---     insert and update — Postgres rejects writes to generated columns.
+--     insert and update - Postgres rejects writes to generated columns.
 --   * Certificates are doctor-only by design: read, add and change all require
 --     is_admin(). There is deliberately no delete policy, so an issued
 --     certificate can never be removed through the API.
 
--- ───────────────────────────── Types ─────────────────────────────
+-- ----------------------------- Types -----------------------------
 create type certificate_type as enum ('treatment', 'fitness');
 
 -- Readable IDs: CERT-10001, CERT-10002, ...
 create sequence certificate_seq start 10001;
 
--- ───────────────────────────── Table ─────────────────────────────
+-- ----------------------------- Table -----------------------------
 create table certificates (
   id             text primary key default 'CERT-' || nextval('certificate_seq'),
   type           certificate_type not null,
@@ -38,7 +38,7 @@ create index on certificates (patient_id);
 create index on certificates (date);
 create index on certificates (created_at desc);
 
--- ─────────────────────── Row level security ──────────────────────
+-- ----------------------- Row level security ----------------------
 alter table certificates enable row level security;
 
 -- Doctor-only (is_admin() is true only for the admin/doctor role). No delete
@@ -47,12 +47,12 @@ create policy read   on certificates for select using (is_admin());
 create policy add    on certificates for insert with check (is_admin());
 create policy change on certificates for update using (is_admin()) with check (is_admin());
 
--- ───────────────────────────── Grants ────────────────────────────
+-- ----------------------------- Grants ----------------------------
 -- 0001's blanket grants predate this table; mirror the same access here.
 grant select, insert, update on certificates to authenticated;
 grant usage on sequence certificate_seq to authenticated;
 
--- ───────────────────────────── Audit ────────────────────────────
+-- ----------------------------- Audit ----------------------------
 create function audit_certificate() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
