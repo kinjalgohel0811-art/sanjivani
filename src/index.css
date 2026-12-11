@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+@theme {
+  --color-primary: #4568ee;
+  --color-primary-dark: #3555d4;
+  --color-primary-soft: #eef2fe;
+  --color-navy: #172b4d;
+  --color-page: #f7f9fc;
+  --color-line: #e8edf4;
+  --color-muted: #8491a5;
+  --color-subtle: #5b6b85;
+  --color-success: #16a37a;
+  --color-warning: #e6a23c;
+  --color-danger: #e45b68;
+  --font-sans: "Inter Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --shadow-card: 0 1px 2px rgb(23 43 77 / 0.04), 0 1px 3px rgb(23 43 77 / 0.03);
+  --shadow-pop: 0 10px 30px -8px rgb(23 43 77 / 0.18), 0 2px 6px rgb(23 43 77 / 0.06);
+}
+
+@layer base {
+  body {
+    @apply bg-page text-navy text-sm antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  h1, h2, h3 { letter-spacing: -0.011em; }
+  table { font-variant-numeric: tabular-nums; }
+  button:not(:disabled), select { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--color-primary); outline-offset: 1px; }
+  ::selection { background: rgb(69 104 238 / 0.18); }
+  * { scrollbar-width: thin; scrollbar-color: #d5dce8 transparent; }
+}
+
+@layer components {
+  .input {
+    @apply min-h-9 w-full rounded-lg border border-line bg-white px-3 py-1.5 text-sm text-navy shadow-card transition-[border-color,box-shadow] placeholder:text-muted/80 hover:border-[#d5dce8] focus:border-primary focus:outline-none focus:ring-3 focus:ring-primary/12 disabled:bg-page disabled:text-subtle disabled:shadow-none;
+  }
+}
+
+@page { size: A4; margin: 0; }
+
+/* Screen: the print sheet is only shown while printing. */
+.print-overlay { display: none; }
+
+@media print {
+  body { background: #fff; }
+  #root, .no-print { display: none !important; }
+  .print-overlay {
+    display: block !important;
+    position: static !important;
+    overflow: visible !important;
+    background: #fff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .print-paper {
+    position: relative !important;
+    width: 210mm !important;
+    height: 297mm !important;
+    overflow: hidden !important;
+    box-shadow: none !important;
+    border: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+    min-height: 0 !important;
+    background: #fff !important;
+  }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
