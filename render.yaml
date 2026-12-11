@@ -19,3 +19,19 @@ services:
         sync: false
       - key: ALLOWED_ORIGINS
         sync: false
+      - key: WHATSAPP_GRAPH_VERSION
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_ACCESS_TOKEN
+        sync: false
+      - key: WHATSAPP_TEMPLATE_NAME
+        sync: false
+      - key: WHATSAPP_TEMPLATE_LANG
+        sync: false
+      - key: REMINDER_CRON_SECRET
+        sync: false
+      - key: REMINDER_DRY_RUN
+        sync: false
+      - key: REMINDER_SEND_HOUR_IST
+        sync: false

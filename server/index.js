@@ -1,7 +1,9 @@
 // Small API for the jobs that need the Supabase secret key: creating staff logins and
 // resetting passwords. All other data goes straight from the website to Supabase.
 import { createServer } from 'node:http'
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
+import { runReminders } from './reminders.js'
 
 const { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY, ALLOWED_ORIGINS = '', PORT = 3001 } = process.env
 
@@ -48,6 +50,22 @@ async function requireAdmin(req) {
   const { data: me } = await admin.from('profiles').select('role, active').eq('id', data.user.id).maybeSingle()
   if (!me?.active || me.role !== 'admin') throw new HttpError(403, 'Only an admin can do this.')
   return { id: data.user.id, token }
+}
+
+/** Constant-time comparison of the reminder secret. Missing values never match. */
+function secretsMatch(given, expected) {
+  if (typeof given !== 'string' || !given || !expected) return false
+  const a = createHash('sha256').update(given).digest()
+  const b = createHash('sha256').update(expected).digest()
+  return timingSafeEqual(a, b)
+}
+
+/** The cron caller must present the shared reminder secret. */
+function requireCronSecret(req) {
+  const expected = process.env.REMINDER_CRON_SECRET
+  if (!expected) throw new HttpError(503, 'Reminder secret is not configured.')
+  const given = req.headers['x-reminder-secret']
+  if (!secretsMatch(given, expected)) throw new HttpError(401, 'Invalid reminder secret.')
 }
 
 async function checkPassword(password) {
@@ -107,6 +125,36 @@ async function resetPassword(req, staffId) {
   return { ok: true }
 }
 
+// Backup in-process timer. An external cron hitting /reminders/run is the primary
+// mechanism; this only helps if the service happens to stay awake. It can never crash.
+function scheduleDailyIST() {
+  try {
+    const parsedHour = Number(process.env.REMINDER_SEND_HOUR_IST ?? 9)
+    const sendHour = Number.isInteger(parsedHour) && parsedHour >= 0 && parsedHour <= 23 ? parsedHour : 9
+    const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000 // India has no daylight saving time.
+    const wallMs = Date.now() + IST_OFFSET_MS // UTC parts of this Date read as IST wall clock.
+    const wall = new Date(wallMs)
+    let nextWallMs = Date.UTC(wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate(), sendHour, 0, 0)
+    let delay = nextWallMs - wallMs
+    if (delay <= 0) delay += 24 * 60 * 60 * 1000
+
+    const timer = setTimeout(() => {
+      try {
+        runReminders({}).catch((e) => console.error('Scheduled reminder run failed:', e?.message ?? e))
+      } catch (e) {
+        console.error('Scheduled reminder run failed:', e?.message ?? e)
+      }
+      scheduleDailyIST()
+    }, delay)
+    if (typeof timer.unref === 'function') timer.unref()
+    console.log(
+      `Reminder timer scheduled for ${String(sendHour).padStart(2, '0')}:00 IST (in ~${Math.round(delay / 60000)} min); external cron is the primary mechanism.`,
+    )
+  } catch (e) {
+    console.error('Could not schedule reminder timer:', e?.message ?? e)
+  }
+}
+
 createServer(async (req, res) => {
   const origin = req.headers.origin
   if (origin && origins.includes(origin)) {
@@ -127,6 +175,26 @@ createServer(async (req, res) => {
     if (req.method === 'POST' && path === '/staff') return send(201, await createStaff(req))
     const reset = /^\/staff\/([0-9a-f-]{36})\/password$/.exec(path)
     if (req.method === 'POST' && reset) return send(200, await resetPassword(req, reset[1]))
+    if ((req.method === 'POST' || req.method === 'GET') && path === '/reminders/run') {
+      requireCronSecret(req)
+      const params = new URLSearchParams(req.url.split('?')[1] ?? '')
+      const dry = params.get('dry')
+      const dryRun = dry === '1' || dry === 'true' ? true : undefined
+      const date = params.get('date') ?? undefined
+      if (date !== undefined) {
+        // Date.parse rolls impossible days over (2026-02-30 -> 2026-03-02), so round-trip in UTC as well.
+        const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
+        const dt = match ? new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))) : null
+        const exact = dt !== null && !Number.isNaN(dt.getTime()) && dt.toISOString().slice(0, 10) === date
+        if (!exact) throw new HttpError(400, 'Invalid date. Use YYYY-MM-DD.')
+      }
+      return send(200, await runReminders({ dryRun, date }))
+    }
+    const forceSend = /^\/reminders\/([^/]+)\/send$/.exec(path)
+    if (req.method === 'POST' && forceSend) {
+      await requireAdmin(req)
+      return send(200, await runReminders({ appointmentId: decodeURIComponent(forceSend[1]) }))
+    }
     send(404, { error: 'Not found.' })
   } catch (e) {
     if (e instanceof HttpError) return send(e.status, { error: e.message })
@@ -134,3 +202,4 @@ createServer(async (req, res) => {
     send(500, { error: 'Something went wrong on the server.' })
   }
 }).listen(PORT, () => console.log(`API listening on port ${PORT}`))
+scheduleDailyIST()
