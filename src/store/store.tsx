@@ -196,8 +196,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     login: async (id, password) => {
       if (supabase) {
-        const { data, error } = await supabase.auth.signInWithPassword({ email: id.trim(), password })
-        if (error) return error.message === 'Invalid login credentials' ? 'Incorrect email or password.' : error.message
+        let email = id.trim()
+        if (email && !email.includes('@')) {
+          const { data: lookup } = await supabase.rpc('login_email', { p_username: email })
+          if (!lookup) return 'Incorrect username or password.'
+          email = String(lookup)
+        }
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password })
+        if (error) return error.message === 'Invalid login credentials' ? 'Incorrect username or password.' : error.message
         return enter(data.user.id)
       }
       const u = ref.current.users.find((x) => x.username.toLowerCase() === id.trim().toLowerCase())

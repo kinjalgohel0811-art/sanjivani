@@ -73,7 +73,7 @@ export default function Login() {
           <h1 className="text-2xl font-semibold tracking-tight">Sign in</h1>
           <p className="mt-1 text-subtle">Enter your staff account details.</p>
           <form className="mt-6 space-y-4" onSubmit={(e) => { e.preventDefault(); submit(username, password) }}>
-            <Field label={isRemote ? 'Email' : 'Username'}><input type={isRemote ? 'email' : 'text'} className="input min-h-10" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required /></Field>
+            <Field label={isRemote ? 'Username or email' : 'Username'}><input type="text" className="input min-h-10" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required /></Field>
             <div className="relative">
               <Field label="Password"><input type={show ? 'text' : 'password'} className="input min-h-10 pr-10" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></Field>
               <IconButton icon={show ? EyeOff : Eye} label={show ? 'Hide password' : 'Show password'} className="absolute bottom-1.5 right-1.5" onClick={() => setShow(!show)} />
