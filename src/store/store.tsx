@@ -9,8 +9,38 @@ import { demoApi } from './demoApi'
 import { emptyDB, loadRemote, remoteApi } from './remote'
 
 const DB_KEY = 'hms.db.v1'
+const REMOTE_CACHE_PREFIX = 'hms.remote.v1:'
 const SESSION_KEY = 'hms.session'
-const REFRESH_MS = 30_000
+const REFRESH_MS = 300_000 // 5 min fallback; Realtime handles instant cross-device sync
+
+function readRemoteCache(uid: string): DB | null {
+  try {
+    const raw = localStorage.getItem(`${REMOTE_CACHE_PREFIX}${uid}`)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as DB
+    return parsed?.version === DB_VERSION ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+function writeRemoteCache(uid: string | null, next: DB) {
+  if (!uid) return
+  try {
+    localStorage.setItem(`${REMOTE_CACHE_PREFIX}${uid}`, JSON.stringify(next))
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function clearRemoteCache(uid: string | null) {
+  if (!uid) return
+  try {
+    localStorage.removeItem(`${REMOTE_CACHE_PREFIX}${uid}`)
+  } catch {
+    // ignore
+  }
+}
 
 /** True when Supabase keys are present; otherwise the app runs on sample data in this browser. */
 export const isRemote = supabase !== null
@@ -96,10 +126,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return isRemote ? remoteApi(me) : demoApi(commit, me)
   }, [commit])
 
-  const refresh = useCallback(async () => show(await loadRemote()), [show])
+  const refresh = useCallback(async () => {
+    const next = await loadRemote()
+    show(next)
+    writeRemoteCache(userRef.current, next)
+  }, [show])
 
   /** Load the data for a signed-in Supabase user, if they are active staff. */
   const enter = useCallback(async (id: string): Promise<string> => {
+    const cached = readRemoteCache(id)
+    if (cached && cached.users.some((u) => u.id === id && u.active)) {
+      show(cached)
+      userRef.current = id
+      setUserId(id)
+      return ''
+    }
     try {
       const next = await loadRemote()
       if (!next.users.some((u) => u.id === id && u.active)) {
@@ -107,6 +148,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return 'This login has no active staff account. Contact the administrator.'
       }
       show(next)
+      writeRemoteCache(id, next)
       userRef.current = id
       setUserId(id)
       return ''
@@ -117,6 +159,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [show])
 
   const leave = useCallback(() => {
+    clearRemoteCache(userRef.current)
     userRef.current = null
     setUserId(null)
     show(emptyDB())
@@ -142,17 +185,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, [enter, leave, toast])
 
-  // Supabase: pick up other people's changes.
+  // Supabase: listen for real-time DB changes (0 egress when idle) + 5-min fallback.
   useEffect(() => {
-    if (!isRemote || !userId) return
+    if (!isRemote || !userId || !supabase) return
     const update = () => {
       if (document.visibilityState === 'visible' && !busy.current) refresh().catch(() => {})
     }
     const timer = setInterval(update, REFRESH_MS)
-    window.addEventListener('focus', update)
+    const channel = supabase
+      .channel('hms-db-changes')
+      .on('postgres_changes', { event: '*', schema: 'public' }, () => {
+        if (!busy.current) refresh().catch(() => {})
+      })
+      .subscribe()
     return () => {
       clearInterval(timer)
-      window.removeEventListener('focus', update)
+      void supabase!.removeChannel(channel)
     }
   }, [userId, refresh])
 
