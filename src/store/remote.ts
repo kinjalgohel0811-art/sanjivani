@@ -2,9 +2,9 @@ import { DB_VERSION, type ClinicalDocKind, type DB, type Settings } from '../typ
 import { DEFAULT_PERMISSIONS } from '../data/permissions'
 import { supabase } from '../lib/supabase'
 import type { Api } from './api'
+import { explain, type Row, type Rows } from './sync'
 
 /* Rows come from the database in snake_case; the screens use the shapes in types.ts. */
-type Row = Record<string, any>
 type Result<T> = PromiseLike<{ data: T; error: { message: string; code?: string } | null }>
 
 const client = () => supabase!
@@ -27,13 +27,6 @@ async function callServer(path: string, body: unknown): Promise<true> {
   throw new Error(problem?.error ?? `The server returned an error (${response.status}).`)
 }
 
-const explain = (e: { message: string; code?: string }) => {
-  if (e.code === 'PGRST205' || e.code === '42P01') return 'The database is not set up yet. Run the SQL files in the supabase folder.'
-  if (e.code === '42501') return "You don't have permission to make this change."
-  if (e.code === '23505') return 'That value is already in use.'
-  return e.message
-}
-
 async function ok<T>(query: Result<T>): Promise<T> {
   const { data, error } = await query
   if (error) throw new Error(explain(error))
@@ -45,17 +38,6 @@ async function changed(query: { select: (columns: string) => Result<unknown> }, 
   const rows = (await ok(query.select(column))) as unknown[] | null
   if (!rows?.length) throw new Error("You don't have permission to make this change.")
   return true
-}
-
-const PAGE = 1000
-
-async function all(table: string, order: string, ascending = true): Promise<Row[]> {
-  const out: Row[] = []
-  for (let from = 0; ; from += PAGE) {
-    const page = (await ok(client().from(table).select('*').order(order, { ascending }).range(from, from + PAGE - 1))) as Row[]
-    out.push(...page)
-    if (page.length < PAGE) return out
-  }
 }
 
 const group = (rows: Row[], key: string) => {
@@ -112,17 +94,13 @@ const toSettings = (row: Row | undefined): Settings => {
   }
 }
 
-export async function loadRemote(): Promise<DB> {
-  const [profiles, settings, doctors, cuts, patients, appointments, wards, beds, admissions, opd, bills, items, events, payments, products, movements, prescriptions, certificates, audit] =
-    await Promise.all([
-      all('profiles', 'name'), all('settings', 'id'), all('referring_doctors', 'name'), all('referral_cuts', 'doctor_id'),
-      all('patients', 'id'), all('appointments', 'id'), all('wards', 'id'), all('beds', 'id'), all('admissions', 'id'),
-      all('opd_visits', 'id'), all('bills', 'id'), all('bill_items', 'id'), all('bill_events', 'id'), all('payments', 'id'),
-      all('products', 'id'), all('stock_movements', 'id'), all('prescriptions', 'id'), all('certificates', 'created_at', false),
-      all('audit_log', 'id', false),
-    ])
-  // Added in migration 0010: an older database keeps working without it.
-  const payouts = await all('referral_payouts', 'date', false).catch(() => [] as Row[])
+/** Database rows (kept up to date by sync.ts) in the shapes the screens use. */
+export function toDB(rows: Rows): DB {
+  const {
+    profiles, settings, referring_doctors: doctors, referral_cuts: cuts, referral_payouts: payouts, patients, appointments,
+    wards, beds, admissions, opd_visits: opd, bills, bill_items: items, bill_events: events, payments, products,
+    stock_movements: movements, prescriptions, certificates, audit_log: audit,
+  } = rows
 
   const itemsOf = group(items, 'bill_id')
   const eventsOf = group(events, 'bill_id')

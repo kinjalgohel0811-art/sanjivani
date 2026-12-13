@@ -6,41 +6,13 @@ import { canClinicalRole } from '../data/permissions'
 import { supabase } from '../lib/supabase'
 import type { Api } from './api'
 import { demoApi } from './demoApi'
-import { emptyDB, loadRemote, remoteApi } from './remote'
+import { emptyDB, remoteApi, toDB } from './remote'
+import { cachedRows, clearRows, currentRows, isNews, syncRows } from './sync'
+import { instantApi } from './optimistic'
 
 const DB_KEY = 'hms.db.v1'
-const REMOTE_CACHE_PREFIX = 'hms.remote.v1:'
 const SESSION_KEY = 'hms.session'
-const REFRESH_MS = 300_000 // 5 min fallback; Realtime handles instant cross-device sync
-
-function readRemoteCache(uid: string): DB | null {
-  try {
-    const raw = localStorage.getItem(`${REMOTE_CACHE_PREFIX}${uid}`)
-    if (!raw) return null
-    const parsed = JSON.parse(raw) as DB
-    return parsed?.version === DB_VERSION ? parsed : null
-  } catch {
-    return null
-  }
-}
-
-function writeRemoteCache(uid: string | null, next: DB) {
-  if (!uid) return
-  try {
-    localStorage.setItem(`${REMOTE_CACHE_PREFIX}${uid}`, JSON.stringify(next))
-  } catch {
-    // ignore storage quota errors
-  }
-}
-
-function clearRemoteCache(uid: string | null) {
-  if (!uid) return
-  try {
-    localStorage.removeItem(`${REMOTE_CACHE_PREFIX}${uid}`)
-  } catch {
-    // ignore
-  }
-}
+const REFRESH_MS = 300_000 // fallback check; Realtime reports changes at once
 
 /** True when Supabase keys are present; otherwise the app runs on sample data in this browser. */
 export const isRemote = supabase !== null
@@ -67,7 +39,7 @@ interface Store {
   loading: boolean
   /**
    * Make a change. Resolves to the result, or null if it failed (the error is already shown)
-   * or another change is still being saved.
+   * or an earlier new record is still being saved. Edits resolve at once and save in the background.
    */
   act: <T>(change: (api: Api) => Promise<T>) => Promise<T | null>
   /** Resolves to an error message, or '' when signed in. */
@@ -92,7 +64,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   userRef.current = userId
   const [loading, setLoading] = useState(isRemote)
   const [toasts, setToasts] = useState<Toast[]>([])
-  const busy = useRef(false)
 
   const toast = useCallback((message: string, tone: Toast['tone'] = 'success') => {
     const id = Date.now() + Math.random()
@@ -121,45 +92,74 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return result
   }, [save])
 
+  const instant = useRef<ReturnType<typeof instantApi> | null>(null)
+
+  /**
+   * Download what changed since the last time (nothing, usually) and show it. While changes are
+   * still being sent the screen is left alone, or they would flicker away. `force` also redraws
+   * when nothing changed, which undoes a change the server rejected.
+   */
+  const refresh = useCallback(async (force = false) => {
+    const uid = userRef.current
+    if (!uid) return
+    const changed = await syncRows(uid)
+    const rows = changed ?? (force ? currentRows() : null)
+    if (rows && userRef.current === uid && !instant.current?.pending()) show(toDB(rows))
+  }, [show])
+
   const api = useMemo(() => {
     const me = () => userRef.current ?? ''
-    return isRemote ? remoteApi(me) : demoApi(commit, me)
-  }, [commit])
+    if (!isRemote) return demoApi(commit, me)
+    instant.current = instantApi(remoteApi(me), {
+      get: () => ref.current,
+      show,
+      me,
+      reload: () => refresh(true),
+      failed: (message) => toast(message, 'error'),
+    })
+    return instant.current.api
+  }, [commit, show, refresh, toast])
 
-  const refresh = useCallback(async () => {
-    const next = await loadRemote()
-    show(next)
-    writeRemoteCache(userRef.current, next)
-  }, [show])
+  // Warn before closing the tab while something is still being saved.
+  useEffect(() => {
+    const guard = (e: BeforeUnloadEvent) => {
+      if (instant.current?.pending()) e.preventDefault()
+    }
+    window.addEventListener('beforeunload', guard)
+    return () => window.removeEventListener('beforeunload', guard)
+  }, [])
 
   /** Load the data for a signed-in Supabase user, if they are active staff. */
   const enter = useCallback(async (id: string): Promise<string> => {
-    const cached = readRemoteCache(id)
-    if (cached && cached.users.some((u) => u.id === id && u.active)) {
-      show(cached)
+    const signedIn = (next: DB) => {
+      show(next)
       userRef.current = id
       setUserId(id)
       return ''
     }
+    const active = (next: DB) => next.users.some((u) => u.id === id && u.active)
     try {
-      const next = await loadRemote()
-      if (!next.users.some((u) => u.id === id && u.active)) {
+      const saved = await cachedRows(id)
+      if (saved && active(toDB(saved))) {
+        signedIn(toDB(saved))
+        void refresh().catch(() => {}) // catch up on changes made while the app was closed
+        return ''
+      }
+      const next = toDB((await syncRows(id, true))!)
+      if (!active(next)) {
+        await clearRows()
         await supabase!.auth.signOut()
         return 'This login has no active staff account. Contact the administrator.'
       }
-      show(next)
-      writeRemoteCache(id, next)
-      userRef.current = id
-      setUserId(id)
-      return ''
+      return signedIn(next)
     } catch (e) {
       await supabase!.auth.signOut()
       return e instanceof Error ? e.message : 'Could not load data.'
     }
-  }, [show])
+  }, [show, refresh])
 
   const leave = useCallback(() => {
-    clearRemoteCache(userRef.current)
+    void clearRows()
     userRef.current = null
     setUserId(null)
     show(emptyDB())
@@ -185,24 +185,37 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }, [enter, leave, toast])
 
-  // Supabase: listen for real-time DB changes (0 egress when idle) + 5-min fallback.
+  // Supabase: Realtime only says that something changed (tiny messages); then fetch those rows.
   useEffect(() => {
     if (!isRemote || !userId || !supabase) return
+    let pending: ReturnType<typeof setTimeout> | undefined
     const update = () => {
-      if (document.visibilityState === 'visible' && !busy.current) refresh().catch(() => {})
+      clearTimeout(pending)
+      // One save writes several rows: wait a moment and fetch them together.
+      pending = setTimeout(() => {
+        if (document.visibilityState === 'visible') refresh().catch(() => {})
+      }, 500)
     }
     const timer = setInterval(update, REFRESH_MS)
+    document.addEventListener('visibilitychange', update)
     const channel = supabase
       .channel('hms-db-changes')
-      .on('postgres_changes', { event: '*', schema: 'public' }, () => {
-        if (!busy.current) refresh().catch(() => {})
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'change_log' }, (message) => {
+        if (isNews(Number((message.new as { seq?: number }).seq))) update()
       })
       .subscribe()
     return () => {
+      clearTimeout(pending)
       clearInterval(timer)
+      document.removeEventListener('visibilitychange', update)
       void supabase!.removeChannel(channel)
     }
   }, [userId, refresh])
+
+  // Remove the copy that earlier versions kept in localStorage.
+  useEffect(() => {
+    for (const key of Object.keys(localStorage)) if (key.startsWith('hms.remote.')) localStorage.removeItem(key)
+  }, [])
 
   // Demo: keep tabs in step with each other.
   useEffect(() => {
@@ -228,18 +241,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     toasts,
     toast,
     act: async (change) => {
-      if (busy.current) return null
-      busy.current = true
       try {
-        const result = await change(api)
-        // The change is saved at this point, so a failed re-read is not a failed save.
-        if (isRemote) await refresh().catch(() => toast('Saved, but the screen could not refresh. Reload the page.', 'error'))
-        return result
+        return await change(api)
       } catch (e) {
         toast(e instanceof Error ? e.message : 'Could not save.', 'error')
         return null
-      } finally {
-        busy.current = false
       }
     },
     login: async (id, password) => {
@@ -263,8 +269,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     logout: () => {
       if (supabase) {
-        void supabase.auth.signOut()
-        leave()
+        // Finish sending before the session ends.
+        void (instant.current?.settled() ?? Promise.resolve()).then(() => supabase!.auth.signOut()).then(leave)
       } else {
         sessionStorage.removeItem(SESSION_KEY)
         setUserId(null)
