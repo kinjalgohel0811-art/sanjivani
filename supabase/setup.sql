@@ -795,3 +795,15 @@ create index if not exists reminder_log_status_created_idx on reminder_log (stat
 alter table reminder_log enable row level security;
 grant select, insert, update on reminder_log to service_role;
 revoke all on reminder_log from anon, authenticated;
+
+-- ========== FILE: 0009_print_formats.sql ==========
+-- Print formats: letterhead image, extra header/footer text for printed
+-- documents, and a remarks line on certificates.
+-- Additive; runs after 0008. Existing rows get empty values.
+alter table settings add column if not exists letterhead      text not null default '';
+alter table settings add column if not exists mobile          text not null default '';
+alter table settings add column if not exists header_doctor   text not null default '';
+alter table settings add column if not exists emergency_line  text not null default '';
+alter table settings add column if not exists departments     text not null default '';
+alter table settings add column if not exists discharge_notes text not null default '';
+alter table certificates add column if not exists remarks     text not null default '';

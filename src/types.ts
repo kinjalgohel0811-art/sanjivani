@@ -220,6 +220,8 @@ export interface Certificate {
   fitFrom: string
   admittedOn: string
   dischargedOn: string
+  /** Free-text note printed under the certificate body, e.g. "Rest from 31/07 to 03/08". */
+  remarks?: string
   createdAt: string
 }
 
@@ -235,6 +237,18 @@ export interface Settings {
   tagline: string
   logo: string
   stamp: string
+  /** A scanned letterhead image; when set it replaces the generated header on discharge summaries, certificates, invoices and receipts. */
+  letterhead?: string
+  /** Second number printed beside the phone in the header. */
+  mobile?: string
+  /** Doctor block printed on the right of the header, one line per row (Gujarati allowed). */
+  headerDoctor?: string
+  /** Footer line such as "24 hours emergency service". */
+  emergencyLine?: string
+  /** Comma-separated departments printed as a strip at the foot of the discharge summary. */
+  departments?: string
+  /** Instructions printed at the foot of the discharge summary, one per line; {doctor} becomes the consultant's name. */
+  dischargeNotes?: string
   address: string
   phone: string
   email: string

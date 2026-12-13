@@ -73,7 +73,8 @@ const local = (value: string) => {
 const emptyVitals = { bp: '', pulse: null, temperature: null, weight: null, height: null, spo2: null }
 
 const SETTINGS_COLUMNS: Record<keyof Settings, string> = {
-  hospitalName: 'hospital_name', tagline: 'tagline', logo: 'logo', stamp: 'stamp', address: 'address', phone: 'phone', email: 'email',
+  hospitalName: 'hospital_name', tagline: 'tagline', logo: 'logo', stamp: 'stamp', letterhead: 'letterhead', mobile: 'mobile', headerDoctor: 'header_doctor',
+  emergencyLine: 'emergency_line', departments: 'departments', dischargeNotes: 'discharge_notes', address: 'address', phone: 'phone', email: 'email',
   regNo: 'reg_no', invoiceTerms: 'invoice_terms', invoiceFooter: 'invoice_footer', receiptFooter: 'receipt_footer',
   prescriptionFooter: 'prescription_footer', showSignatureLine: 'show_signature_line', registrationFee: 'registration_fee',
   defaultConsultationFee: 'default_consultation_fee', permissions: 'permissions',
@@ -193,7 +194,7 @@ export async function loadRemote(): Promise<DB> {
       id: c.id, type: c.type, patientId: c.patient_id, doctorId: c.doctor_id, date: c.date,
       serialNo: c.serial_no || c.id, diagnosis: c.diagnosis ?? '', sinceDays: c.since_days ?? '',
       treatmentFrom: c.treatment_from ?? '', treatmentTo: c.treatment_to ?? '', restFor: c.rest_for ?? '',
-      fitFrom: c.fit_from ?? '', admittedOn: c.admitted_on ?? '', dischargedOn: c.discharged_on ?? '',
+      fitFrom: c.fit_from ?? '', admittedOn: c.admitted_on ?? '', dischargedOn: c.discharged_on ?? '', remarks: c.remarks ?? '',
       createdAt: local(c.created_at),
     })),
     audit: audit.map((a) => ({ id: String(a.id), at: local(a.at), userId: a.user_id ?? '', action: a.action, detail: a.detail })),
@@ -340,6 +341,7 @@ export const remoteApi = (userId: () => string): Api => {
         diagnosis: input.diagnosis, since_days: input.sinceDays,
         treatment_from: input.treatmentFrom || null, treatment_to: input.treatmentTo || null, rest_for: input.restFor,
         fit_from: input.fitFrom || null, admitted_on: input.admittedOn || null, discharged_on: input.dischargedOn || null,
+        remarks: input.remarks ?? '',
       }
       if (input.id) {
         await changed(from('certificates').update(row).eq('id', input.id))

@@ -1,4 +1,4 @@
-import type { Admission, Bill, ClinicalDocKind, DB, Gender, Prescription } from '../types'
+import type { Admission, Bill, ClinicalDocKind, DB, Gender, OpdVisit, Prescription } from '../types'
 import { sum, today } from './utils'
 
 /** Normalises old rows that predate the kind discriminator. */
@@ -75,4 +75,10 @@ export const passwordProblem = (db: DB, pw: string) => {
   if (pw.length < s.passwordMinLength) return `Password must be at least ${s.passwordMinLength} characters.`
   if (s.passwordRequireNumber && !/\d/.test(pw)) return 'Password must include a number.'
   return ''
+}
+
+/** True when no earlier OPD visit exists for this patient (prints as "OPD NEW CASE"). */
+export function isFirstVisit(db: Pick<DB, 'opdVisits'>, visit: Pick<OpdVisit, 'id' | 'patientId' | 'date' | 'time'>): boolean {
+  const key = `${visit.date} ${visit.time ?? ''}`
+  return !db.opdVisits.some((v) => v.id !== visit.id && v.patientId === visit.patientId && `${v.date} ${v.time ?? ''}` < key)
 }

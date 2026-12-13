@@ -38,7 +38,7 @@ const SaveRow = ({ onSave }: { onSave: () => void }) => (
 )
 
 function Hospital() {
-  const { draft, set, save, saveNow } = useDraft(['hospitalName', 'tagline', 'logo', 'stamp', 'address', 'phone', 'email', 'regNo'])
+  const { draft, set, save, saveNow } = useDraft(['hospitalName', 'tagline', 'logo', 'stamp', 'letterhead', 'address', 'phone', 'mobile', 'email', 'regNo', 'headerDoctor'])
   const [error, setError] = useState('')
   const pick = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -48,6 +48,16 @@ function Hospital() {
     if (file.size > 300_000) return setError('Logo must be smaller than 300 KB.')
     const reader = new FileReader()
     reader.onload = () => { set({ logo: String(reader.result) }); setError('') }
+    reader.readAsDataURL(file)
+  }
+  const pickLetterhead = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    if (!['image/png', 'image/jpeg'].includes(file.type)) return setError('Choose a PNG or JPG image.')
+    if (file.size > 600_000) return setError('Letterhead must be smaller than 600 KB.')
+    const reader = new FileReader()
+    reader.onload = () => { set({ letterhead: String(reader.result) }); setError('') }
     reader.readAsDataURL(file)
   }
   const pickStamp = (e: ChangeEvent<HTMLInputElement>) => {
@@ -83,20 +93,35 @@ function Hospital() {
         </div>
         {draft.stamp && <Button variant="ghost" icon={Trash2} onClick={() => saveNow({ stamp: '' }, 'Stamp removed')}>Remove</Button>}
       </div>
+      <div className="flex items-center gap-3 sm:col-span-2">
+        {draft.letterhead && <img src={draft.letterhead} alt="Letterhead" className="h-12 max-w-48 rounded border border-line object-contain" />}
+        <div>
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-line px-3 py-2 text-sm font-medium hover:bg-page">
+            <Upload size={15} /> Upload letterhead
+            <input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={pickLetterhead} />
+          </label>
+          <p className="mt-1 text-xs text-muted">Optional. A scan of the top of your printed paper, cropped to the header. It replaces the generated header on discharge summaries, certificates, invoices and receipts.</p>
+        </div>
+        {draft.letterhead && <Button variant="ghost" icon={Trash2} onClick={() => saveNow({ letterhead: '' }, 'Letterhead removed')}>Remove</Button>}
+      </div>
       <div className="sm:col-span-2"><FormError>{error}</FormError></div>
       <Field label="Hospital name"><input className="input" value={draft.hospitalName} onChange={(e) => set({ hospitalName: e.target.value })} /></Field>
       <Field label="Tagline"><input className="input" value={draft.tagline} onChange={(e) => set({ tagline: e.target.value })} /></Field>
       <Field label="Contact number"><input className="input" value={draft.phone} onChange={(e) => set({ phone: e.target.value })} /></Field>
+      <Field label="Mobile number"><input className="input" value={draft.mobile ?? ''} onChange={(e) => set({ mobile: e.target.value })} /></Field>
       <Field label="Email"><input className="input" value={draft.email} onChange={(e) => set({ email: e.target.value })} /></Field>
-      <Field label="Registration no." className="sm:col-span-2"><input className="input" value={draft.regNo} onChange={(e) => set({ regNo: e.target.value })} /></Field>
+      <Field label="Registration no."><input className="input" value={draft.regNo} onChange={(e) => set({ regNo: e.target.value })} /></Field>
       <Field label="Hospital address" className="sm:col-span-2"><textarea rows={2} className="input" value={draft.address} onChange={(e) => set({ address: e.target.value })} /></Field>
+      <Field label="Doctor block in header" className="sm:col-span-2" hint="Printed on the right of the discharge summary header, one line per row (Gujarati is fine). Leave empty to print the consultant's name and qualification.">
+        <textarea rows={3} className="input" value={draft.headerDoctor ?? ''} placeholder={'Dr. Name\nM.B., D.T.C.D., F.I.C.M.\nConsultant Physician & Intensivist'} onChange={(e) => set({ headerDoctor: e.target.value })} />
+      </Field>
       <SaveRow onSave={() => (draft.hospitalName.trim() ? save('Hospital profile') : setError('Hospital name is required.'))} />
     </div>
   )
 }
 
 function DocumentsTab() {
-  const { draft, set, save } = useDraft(['invoiceTerms', 'invoiceFooter', 'receiptFooter', 'prescriptionFooter', 'showSignatureLine'])
+  const { draft, set, save } = useDraft(['invoiceTerms', 'invoiceFooter', 'receiptFooter', 'prescriptionFooter', 'showSignatureLine', 'emergencyLine', 'departments', 'dischargeNotes'])
   return (
     <div className="grid max-w-2xl gap-3">
       <h3 className="font-semibold">Invoice settings</h3>
@@ -106,6 +131,12 @@ function DocumentsTab() {
       <h3 className="mt-2 font-semibold">Receipt & prescription</h3>
       <Field label="Receipt footer"><input className="input" value={draft.receiptFooter} onChange={(e) => set({ receiptFooter: e.target.value })} /></Field>
       <Field label="Prescription footer"><input className="input" value={draft.prescriptionFooter} onChange={(e) => set({ prescriptionFooter: e.target.value })} /></Field>
+      <h3 className="mt-2 font-semibold">Discharge summary</h3>
+      <Field label="Emergency line" hint="Printed above the footer, e.g. 24 Hours Emergency Service"><input className="input" value={draft.emergencyLine ?? ''} onChange={(e) => set({ emergencyLine: e.target.value })} /></Field>
+      <Field label="Departments" hint="Comma-separated; printed as a strip at the foot of page 1"><input className="input" value={draft.departments ?? ''} placeholder="ICU, Medical Store, X-Ray, Laboratory, Poison Centre, Emergency" onChange={(e) => set({ departments: e.target.value })} /></Field>
+      <Field label="Instructions on page 2" hint="One per line. {doctor} prints the consultant's name; use ____ for blanks to fill by hand.">
+        <textarea rows={3} className="input" value={draft.dischargeNotes ?? ''} onChange={(e) => set({ dischargeNotes: e.target.value })} />
+      </Field>
       <p className="text-xs text-muted">Certificates print the issuing doctor's name, qualification and registration number from their Staff profile. Update them in Staff.</p>
       <div className="flex justify-end"><Button variant="primary" icon={Save} onClick={() => save('Document text')}>Save changes</Button></div>
     </div>

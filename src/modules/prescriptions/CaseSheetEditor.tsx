@@ -38,9 +38,7 @@ function EditorRoute() {
 function Editor({ visit, patient, existing }: { visit: OpdVisit; patient?: Patient; existing?: Prescription }) {
   const { db, act, toast } = useStore()
   const navigate = useNavigate()
-  const l = lookup(db)
   const [strokes, setStrokes] = useState<PrescriptionStroke[]>(existing?.strokes ?? [])
-  const doctor = l.userName(visit.doctorId)
 
   const build = (): Prescription => ({
     id: existing?.id ?? 'DRAFT',
@@ -66,7 +64,7 @@ function Editor({ visit, patient, existing }: { visit: OpdVisit; patient?: Patie
   // Empty form: auto-filled details print, handwriting is omitted.
   const downloadBlank = () => caseSheetPdf(db, { ...build(), strokes: [], image: '' })
 
-  const paper = <CaseSheetPaper hospital={db.settings} patient={patient} visit={visit} doctor={doctor} />
+  const paper = <CaseSheetPaper hospital={db.settings} patient={patient} visit={visit} />
 
   return (
     <>

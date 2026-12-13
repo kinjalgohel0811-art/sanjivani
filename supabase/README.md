@@ -17,7 +17,10 @@ In the SQL Editor, run these files in order:
 4. `migrations/0004_clinical_docs_discharge.sql` (once)
 5. `migrations/0005_certificates.sql` (once)
 6. `migrations/0006_settings_stamp.sql` (once)
-7. `seed.sql` (optional pharmacy catalogue)
+7. `migrations/0007_login_alias.sql` (once)
+8. `migrations/0008_reminder_log.sql` (once)
+9. `migrations/0009_print_formats.sql` (once)
+10. `seed.sql` (optional pharmacy catalogue)
 
 ## 3. Create the first admin
 

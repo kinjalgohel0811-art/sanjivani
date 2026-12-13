@@ -44,6 +44,7 @@ function Editor({ existing }: { existing?: Certificate }) {
     fitFrom: existing?.fitFrom ?? '',
     admittedOn: existing?.admittedOn ?? '',
     dischargedOn: existing?.dischargedOn ?? '',
+    remarks: existing?.remarks ?? '',
   })
   const [doctorId] = useState(existing?.doctorId ?? user.id)
   const [error, setError] = useState('')
@@ -141,6 +142,10 @@ function Editor({ existing }: { existing?: Certificate }) {
                   </div>
                 </>
               )}
+
+              <Field label="Remarks" hint="Optional; printed under the certificate text">
+                <textarea rows={2} className="input" value={f.remarks} placeholder="e.g. Rest from 31/07 to 03/08" onChange={(e) => set({ remarks: e.target.value })} />
+              </Field>
 
               <FormError>{error}</FormError>
             </div>

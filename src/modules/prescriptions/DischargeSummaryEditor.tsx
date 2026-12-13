@@ -80,8 +80,8 @@ function Editor({ admission, patient, existing }: { admission: Admission; patien
   // Empty form: auto-filled details print, handwriting is omitted.
   const downloadBlank = () => dischargeSummaryPdf(db, { ...build(), strokes: [], image: '' })
 
-  const paper1 = <DischargeSummaryPaper hospital={db.settings} patient={patient} admission={admission} doctorName={doctorName} doctorQualification={doctor?.qualification} page={1} />
-  const paper2 = <DischargeSummaryPaper hospital={db.settings} patient={patient} admission={admission} doctorName={doctorName} doctorQualification={doctor?.qualification} page={2} />
+  const paper1 = <DischargeSummaryPaper hospital={db.settings} patient={patient} admission={admission} doctor={doctor} doctorName={doctorName} page={1} />
+  const paper2 = <DischargeSummaryPaper hospital={db.settings} patient={patient} admission={admission} doctor={doctor} doctorName={doctorName} page={2} />
 
   return (
     <>
