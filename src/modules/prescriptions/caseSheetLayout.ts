@@ -1,5 +1,5 @@
-import type { OpdVisit, Patient, Settings, User } from '../../types'
-import { salutation } from '../../lib/domain'
+import type { DB, OpdVisit, Patient, Prescription, Settings, User } from '../../types'
+import { isFirstVisit, salutation } from '../../lib/domain'
 import { fmtDate } from '../../lib/utils'
 import { INK, MUTED, NAVY, SUBTLE, fitSize, measure, type Prim } from '../../lib/printLayout'
 import { headerPrims } from './dischargeLayout'
@@ -20,6 +20,12 @@ export interface CaseSheetInput {
   refDoctor: string
   /** First visit for this patient: "OPD NEW CASE"; otherwise a follow-up sheet. */
   isNew: boolean
+  /** Prescription sheet: adds the Rx mark where the medicines are written. */
+  rx?: boolean
+  /** Overrides the sheet title (e.g. an IPD prescription). */
+  title?: string
+  /** Fallback date when there is no visit row (IPD). */
+  date?: string
 }
 
 /** "LABEL : value" in the patient block; a dashed writing line when the value is empty. */
@@ -45,14 +51,15 @@ export function caseSheetPrims(input: CaseSheetInput): Prim[] {
   const out: Prim[] = [...headerPrims(h, doctor, doctorName)]
   const v = visit?.vitals
 
-  out.push({ t: 'text', x: 105, y: 50, s: isNew ? 'OPD NEW CASE' : 'OPD FOLLOW-UP', size: 13, bold: true, align: 'center', color: INK })
+  const title = input.title ?? (isNew ? 'OPD NEW CASE' : 'OPD FOLLOW-UP')
+  out.push({ t: 'text', x: 105, y: 50, s: title, size: 13, bold: true, align: 'center', color: INK })
 
   // Patient block: two columns of LABEL : value.
   const name = patient ? `${salutation(patient.gender)} ${patient.name}`.trim() : ''
   const opdNo = visit?.id ?? input.visitNo ?? ''
-  const when = visit ? `${fmtDate(visit.date)}${visit.time ? `  ${visit.time}` : ''}` : ''
+  const when = visit ? `${fmtDate(visit.date)}${visit.time ? `  ${visit.time}` : ''}` : input.date ? fmtDate(input.date) : ''
   const rows: [string, string, boolean, string, string, boolean][] = [
-    ['OPD NO', opdNo ? `${opdNo}${patient ? `   (UHID: ${patient.id})` : ''}` : '', true, 'DATE / TIME', when, false],
+    [visit || !input.title ? 'OPD NO' : 'IPD NO', opdNo ? `${opdNo}${patient ? `   (UHID: ${patient.id})` : ''}` : '', true, 'DATE / TIME', when, false],
     ['NAME', name, true, 'AGE / SEX', patient ? `${patient.age}Y / ${patient.gender.toUpperCase()}` : '', false],
     ['ADDRESS', patient?.address ?? '', false, 'PHONE NO.', patient?.mobile ?? '', false],
     ['PATIENT TYPE', '', false, 'COMPANY', '', false],
@@ -102,6 +109,12 @@ export function caseSheetPrims(input: CaseSheetInput): Prim[] {
     out.push({ t: 'text', x: COL + 4, y: 101, s: c, size: fitSize(c, 10, R - COL - 6), italic: true, color: NAVY })
   }
 
+  // Prescription: the Rx mark opens the medicines area in the lower half, as on the paper pad.
+  if (input.rx) {
+    out.push({ t: 'line', x1: COL + 4, y1: 158, x2: R, y2: 158, w: 0.2, color: MUTED, dash: true })
+    out.push({ t: 'text', x: COL + 4, y: 170, s: 'Rx', size: 22, bold: true, italic: true, serif: true, color: NAVY })
+  }
+
   // Footer: doctor bottom-right, the prescription footer bottom-left.
   out.push({ t: 'line', x1: L, y1: 262, x2: R, y2: 262, w: 0.5, color: INK })
   out.push({ t: 'text', x: R, y: 270, s: doctorName.toUpperCase(), size: 10, bold: true, align: 'right', color: INK })
@@ -110,4 +123,24 @@ export function caseSheetPrims(input: CaseSheetInput): Prim[] {
   if (h.prescriptionFooter) out.push({ t: 'text', x: L, y: 270, s: h.prescriptionFooter, size: fitSize(h.prescriptionFooter, 8, 95), color: MUTED })
   if (h.emergencyLine) out.push({ t: 'text', x: L, y: 275, s: h.emergencyLine, size: 9, bold: true, color: INK })
   return out
+}
+
+/** The prescription sheet for an OPD visit or an admission, shared by the screen paper and the PDF. */
+export function prescriptionPrims(
+  db: Pick<DB, 'opdVisits' | 'users' | 'patients' | 'doctors' | 'settings'>,
+  p: Pick<Prescription, 'source' | 'sourceId' | 'patientId' | 'doctorId' | 'date'>,
+): Prim[] {
+  const patient = db.patients.find((x) => x.id === p.patientId)
+  const visit = p.source === 'OPD' ? db.opdVisits.find((v) => v.id === p.sourceId) : undefined
+  const doctor = db.users.find((u) => u.id === p.doctorId)
+  const ref = db.doctors.find((d) => d.id === patient?.referringDoctorId)
+  return caseSheetPrims({
+    hospital: db.settings, patient, visit, visitNo: p.sourceId, doctor,
+    doctorName: doctor?.name ?? '',
+    refDoctor: ref?.name ?? '',
+    isNew: visit ? isFirstVisit(db, visit) : false,
+    title: visit ? undefined : 'PRESCRIPTION',
+    date: p.date,
+    rx: true,
+  })
 }

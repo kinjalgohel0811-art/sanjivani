@@ -6,7 +6,7 @@ import { fmtDate } from './utils'
 import { flattenStrokes } from '../modules/prescriptions/PrescriptionCanvas'
 import { certificatePrims } from '../modules/certificates/certificateLayout'
 import { dischargePrims } from '../modules/prescriptions/dischargeLayout'
-import { caseSheetPrims } from '../modules/prescriptions/caseSheetLayout'
+import { caseSheetPrims, prescriptionPrims } from '../modules/prescriptions/caseSheetLayout'
 import { drawPdf, pdfText } from './printLayout'
 
 // The built-in PDF fonts have no rupee glyph.
@@ -155,46 +155,15 @@ export function receiptPdf(db: DB, payment: Payment) {
   doc.save(`${payment.id}-receipt.pdf`)
 }
 
-/** Prints a prescription: the printed template first, then the transparent handwriting image over the full A4 page. */
+/** A handwritten prescription on the OPD sheet layout (the same layout the screen paper uses). */
 export function prescriptionPdf(db: DB, p: Prescription) {
-  const doc = new jsPDF({ format: 'a4', orientation: 'portrait' })
-  const s = db.settings
-  const l = lookup(db)
-  const patient = l.patient(p.patientId)
-  const W = doc.internal.pageSize.getWidth()
-
-  // Letterhead
-  doc.setTextColor(...NAVY).setFont('helvetica', 'bold').setFontSize(16).text(s.hospitalName, M, 20)
-  doc.setFont('helvetica', 'normal').setFontSize(8.5).setTextColor(...MUTED)
-  doc.text(s.tagline, M, 25)
-  const lines = [s.address, [s.phone, s.email].filter(Boolean).join('   '), s.regNo ? `Reg No: ${s.regNo}` : ''].filter(Boolean)
-  doc.text(lines, M, 30)
-  doc.setDrawColor(...BLUE).setLineWidth(0.6).line(M, 44, W - M, 44)
-
-  // Patient banner
-  doc.setTextColor(...NAVY).setFont('helvetica', 'bold').setFontSize(11).text(patient?.name ?? '—', M, 52)
-  doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(...SUBTLE)
-  doc.text([
-    `Age/Sex: ${patient ? `${patient.age} / ${patient.gender}` : '—'}`,
-    `Date: ${fmtDate(p.date)}`,
-    `${p.source} No: ${p.sourceId}`,
-    `Consultant: ${l.userName(p.doctorId)}`,
-  ], M, 58)
-  doc.setDrawColor(232, 237, 244).line(M, 78, W - M, 78)
-
-  // Rx heading and any typed notes
-  doc.setTextColor(...BLUE).setFont('helvetica', 'bold').setFontSize(20).text('Rx', M, 90)
+  const doc = new jsPDF({ format: 'a4', orientation: 'portrait', compress: true })
+  const patient = lookup(db).patient(p.patientId)
+  drawPdf(doc, prescriptionPrims(db, p))
   if (p.notes) {
-    doc.setTextColor(...NAVY).setFont('helvetica', 'normal').setFontSize(9)
-    doc.text(doc.splitTextToSize(p.notes, W - 2 * M), M, 100)
+    doc.setTextColor(23, 43, 77).setFont('helvetica', 'normal').setFontSize(10)
+    doc.text(doc.splitTextToSize(p.notes, 120), 80, 178)
   }
-
-  // Footer
-  if (s.prescriptionFooter) {
-    doc.setTextColor(...MUTED).setFontSize(8).text(doc.splitTextToSize(s.prescriptionFooter, W - 2 * M), M, 270)
-  }
-  doc.setTextColor(...NAVY).setFontSize(9).text(l.userName(p.doctorId), W - M, 275, { align: 'right' })
-  doc.setFontSize(8).setTextColor(...MUTED).text('Signature', W - M, 279, { align: 'right' })
 
   // Handwriting overlay (transparent PNG across the whole A4 page)
   if (p.image) {

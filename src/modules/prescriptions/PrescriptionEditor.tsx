@@ -88,7 +88,6 @@ function Editor({ source, sourceId, patient, patientId, doctorId, date, existing
 }) {
   const { db, act, toast } = useStore()
   const navigate = useNavigate()
-  const l = lookup(db)
   const [strokes, setStrokes] = useState<PrescriptionStroke[]>(existing?.strokes ?? [])
   const [notes, setNotes] = useState(existing?.notes ?? '')
 
@@ -113,7 +112,7 @@ function Editor({ source, sourceId, patient, patientId, doctorId, date, existing
   // Empty form: auto-filled details print, handwriting is omitted.
   const downloadBlank = () => prescriptionPdf(db, { ...build(), strokes: [], image: '' })
 
-  const paper = <PrescriptionPaper hospital={db.settings} patient={patient} source={source} reference={sourceId} date={date} doctorName={l.userName(doctorId)} />
+  const paper = <PrescriptionPaper source={source} sourceId={sourceId} patientId={patientId} doctorId={doctorId} date={date} />
 
   return (
     <>
