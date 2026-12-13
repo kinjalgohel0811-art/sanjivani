@@ -117,10 +117,15 @@ const compare = (t: Table) => (a: Row, b: Row) => {
 async function pull(current: Cache): Promise<Cache> {
   const last = current.last!
   const log = await read(supabase!.from('change_log').select('seq,tbl,row_id').gt('seq', Math.max(0, last - OVERLAP)).order('seq').limit(PAGE))
+  // Not even the change already applied came back: this login may no longer read the data.
+  if (!log.length && last > 0) return loadAll(current.uid)
   const seen = new Set(current.seen)
   const fresh = log.filter((c) => !seen.has(Number(c.seq)))
   if (!fresh.length) return current
-  if (log.length === PAGE) return loadAll(current.uid) // too far behind: cheaper to start again
+  // Too far behind, or the rules for what this person may see could have changed: start again.
+  const admin = current.rows.profiles?.some((p) => p.id === current.uid && p.role === 'admin')
+  const access = fresh.some((c) => (c.tbl === 'profiles' && c.row_id === current.uid) || (c.tbl === 'settings' && !admin))
+  if (log.length === PAGE || access) return loadAll(current.uid)
 
   const rows: Rows = { ...current.rows }
   await Promise.all(TABLES.map(async (t) => {

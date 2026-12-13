@@ -7,7 +7,7 @@ import { demoApi } from './demoApi'
  * the demo uses, shown at once, and then saved to the server in the background, in order.
  *
  * Anything that needs a number from the database (a new patient, bill payment, visit…)
- * still waits for the server, as do passwords and logins.
+ * still waits for the server, as do passwords, logins, prescriptions and certificates.
  */
 export interface Instant {
   api: Api
@@ -49,8 +49,6 @@ const INSTANT: { [K in keyof Api]?: (...args: Parameters<Api[K]>) => boolean } =
   savePatient: (input) => !!input.id,
   saveAppointment: (input) => !!input.id,
   saveAdmission: (input) => !!input.id,
-  saveCertificate: (input) => !!input.id,
-  savePrescription: (_input, id) => !!id,
 }
 
 export function instantApi(remote: Api, hooks: Hooks): Instant {

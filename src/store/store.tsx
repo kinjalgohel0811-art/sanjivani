@@ -191,23 +191,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let pending: ReturnType<typeof setTimeout> | undefined
     const update = () => {
       clearTimeout(pending)
-      // One save writes several rows: wait a moment and fetch them together.
+      // One save writes several rows: a very short wait fetches them together.
       pending = setTimeout(() => {
         if (document.visibilityState === 'visible') refresh().catch(() => {})
-      }, 500)
+      }, 30)
     }
     const timer = setInterval(update, REFRESH_MS)
     document.addEventListener('visibilitychange', update)
+    window.addEventListener('online', update)
     const channel = supabase
       .channel('hms-db-changes')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'change_log' }, (message) => {
         if (isNews(Number((message.new as { seq?: number }).seq))) update()
       })
-      .subscribe()
+      // Also after a dropped connection comes back: fetch whatever was missed.
+      .subscribe((status) => { if (status === 'SUBSCRIBED') update() })
     return () => {
       clearTimeout(pending)
       clearInterval(timer)
       document.removeEventListener('visibilitychange', update)
+      window.removeEventListener('online', update)
       void supabase!.removeChannel(channel)
     }
   }, [userId, refresh])
