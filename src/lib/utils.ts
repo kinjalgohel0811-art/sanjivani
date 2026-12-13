@@ -70,3 +70,37 @@ export const datesBetween = (from: string, to: string, max = 62) => {
 }
 
 export const sum = <T,>(list: T[], f: (x: T) => number) => list.reduce((a, x) => a + f(x), 0)
+
+const ONES = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen']
+const TENS = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety']
+
+const words = (n: number): string => {
+  if (n < 20) return ONES[n]
+  if (n < 100) return [TENS[Math.floor(n / 10)], ONES[n % 10]].filter(Boolean).join(' ')
+  const [unit, name] = n < 1000 ? [100, 'Hundred'] : n < 100_000 ? [1000, 'Thousand'] : n < 10_000_000 ? [100_000, 'Lakh'] : [10_000_000, 'Crore']
+  return [words(Math.floor(n / (unit as number))), name, words(n % (unit as number))].filter(Boolean).join(' ')
+}
+
+/** "Rupees One Lakh Twenty Only", as written on Indian bills. */
+export const rupeesInWords = (amount: number) => {
+  const abs = Math.abs(amount)
+  let rupees = Math.floor(abs)
+  let paise = Math.round((abs - rupees) * 100)
+  if (paise === 100) { rupees++; paise = 0 }
+  return `Rupees ${words(rupees) || 'Zero'}${paise ? ` and ${words(paise)} Paise` : ''} Only`
+}
+
+/** Saves rows as a CSV that Excel opens correctly (UTF-8, so Gujarati names survive). */
+export const downloadCsv = (name: string, rows: (string | number)[][]) => {
+  const cell = (v: string | number) => {
+    // A leading = + - @ would be run as a formula by Excel.
+    const s = typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? `'${v}` : String(v)
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+  }
+  const url = URL.createObjectURL(new Blob(['﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  a.click()
+  URL.revokeObjectURL(url)
+}

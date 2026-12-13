@@ -1,156 +1,198 @@
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
-import type { Bill, Certificate, DB, Payment, Prescription, PrescriptionStroke, Settings } from '../types'
-import { billTotals, isFirstVisit, lookup } from './domain'
-import { fmtDate } from './utils'
+import type { Bill, Certificate, DB, Payment, Prescription, PrescriptionStroke } from '../types'
+import { balanceAt, bedCharges, billTotals, isFirstVisit, lookup, salutation } from './domain'
+import { referrerOf } from './referral'
+import { fmtDate, fmtDateTime, rupeesInWords } from './utils'
 import { flattenStrokes } from '../modules/prescriptions/PrescriptionCanvas'
 import { certificatePrims } from '../modules/certificates/certificateLayout'
-import { dischargePrims } from '../modules/prescriptions/dischargeLayout'
+import { dischargePrims, headerPrims } from '../modules/prescriptions/dischargeLayout'
 import { caseSheetPrims, prescriptionPrims } from '../modules/prescriptions/caseSheetLayout'
-import { drawPdf, pdfText } from './printLayout'
+import { INK, SUBTLE, drawPdf, fitSize, pdfText } from './printLayout'
 
 // The built-in PDF fonts have no rupee glyph.
 const amt = (n: number) => `${n < 0 ? '-' : ''}Rs. ${Math.abs(n).toLocaleString('en-IN')}`
 
 
-const NAVY: [number, number, number] = [23, 43, 77]
-const MUTED: [number, number, number] = [132, 145, 165]
-const BLUE: [number, number, number] = [69, 104, 238]
-const SUBTLE: [number, number, number] = [70, 85, 110]
-const M = 14
 
 const lastY = (doc: jsPDF) => (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY
 
-const tableStyle = {
+/** Table look shared by the invoice and receipt: black rules like the hospital's other printed forms. */
+const formTable = {
   theme: 'grid' as const,
-  margin: { left: M, right: M },
-  styles: { fontSize: 9, textColor: NAVY, lineColor: [232, 237, 244] as [number, number, number], lineWidth: 0.2, cellPadding: 2.2 },
-  headStyles: { fillColor: [247, 249, 252] as [number, number, number], textColor: NAVY, fontStyle: 'bold' as const },
+  margin: { left: 12, right: 12, bottom: 20 },
+  styles: { fontSize: 9, textColor: INK, lineColor: [150, 158, 172] as [number, number, number], lineWidth: 0.2, cellPadding: 2 },
+  headStyles: { fillColor: [236, 238, 242] as [number, number, number], textColor: INK, fontStyle: 'bold' as const },
 }
 
-function letterhead(doc: jsPDF, s: Settings, title: string): number {
-  const w = doc.internal.pageSize.getWidth()
-  if (s.letterhead) {
-    drawPdf(doc, [{ t: 'image', src: s.letterhead, x: M, y: 6, w: w - 2 * M, h: 27 }])
-  } else {
-    let drawn = false
-    if (s.logo) {
-      try {
-        doc.addImage(s.logo, M, 12, 14, 14)
-        drawn = true
-      } catch {
-        // unsupported image format: fall back to the initial mark
-      }
-    }
-    if (!drawn) {
-      doc.setFillColor(...BLUE).roundedRect(M, 12, 14, 14, 2, 2, 'F')
-      pdfText(doc, s.hospitalName.charAt(0), M + 7, 21, { size: 14, bold: true, align: 'center', color: [255, 255, 255] })
-    }
-    pdfText(doc, s.hospitalName, M + 18, 17, { size: 15, bold: true, color: NAVY })
-    pdfText(doc, s.tagline, M + 18, 22, { size: 8.5, color: MUTED })
-    pdfText(doc, s.address, M + 18, 26, { size: 8.5, color: MUTED })
-    pdfText(doc, `${[s.phone, s.mobile, s.email].filter(Boolean).join('   ')}${s.regNo ? `   Reg: ${s.regNo}` : ''}`, M + 18, 30, { size: 8.5, color: MUTED })
-  }
-  doc.setDrawColor(...BLUE).setLineWidth(0.6).line(M, 34, w - M, 34)
-  doc.setTextColor(...NAVY).setFont('helvetica', 'bold').setFontSize(11).text(title.toUpperCase(), w / 2, 41, { align: 'center' })
-  return 46
-}
-
-/** Itemised bill for an OPD or IPD stay. */
-export function invoicePdf(db: DB, bill: Bill) {
-  const doc = new jsPDF({ format: 'a4', orientation: 'portrait' })
-  const s = db.settings
+/** Hospital header (same as the OPD sheet), document title and the patient block. Returns the next y. */
+function billHeader(doc: jsPDF, db: DB, bill: Bill | undefined, title: string, patientId: string, rows: [string, string][]): number {
   const l = lookup(db)
-  const p = l.patient(bill.patientId)
+  const patient = l.patient(patientId)
+  const source = bill?.source === 'OPD' ? l.opd(bill.sourceId) : bill ? l.admission(bill.sourceId) : undefined
+  const doctor = db.users.find((u) => u.id === source?.doctorId)
+  drawPdf(doc, headerPrims(db.settings, doctor, doctor?.name ?? ''))
+  pdfText(doc, title, 105, 49, { size: 13, bold: true, align: 'center', color: INK })
+
+  const left: [string, string][] = [
+    ['NAME', patient ? `${salutation(patient.gender)} ${patient.name}`.trim() : '-'],
+    ['AGE / SEX', patient ? `${patient.age}Y / ${patient.gender}` : '-'],
+    ['ADDRESS', patient?.address || '-'],
+    ['MOBILE', patient?.mobile || '-'],
+    ['UHID', patientId],
+    ['REF. DR.', l.doctorName(bill ? referrerOf(db, bill) : patient?.referringDoctorId)],
+  ]
+  const column = (items: [string, string][], x: number, valueX: number, width: number) => {
+    let y = 57
+    for (const [label, value] of items) {
+      pdfText(doc, label, x, y, { size: 8.5, bold: true, color: SUBTLE })
+      pdfText(doc, ':', valueX - 3, y, { size: 8.5, bold: true, color: SUBTLE })
+      // Long addresses wrap; Gujarati text is shrunk to fit on one line instead.
+      const latin = !/[^\u0000-\u00ff]/.test(value)
+      doc.setFont('helvetica', 'normal').setFontSize(9)
+      const lines: string[] = latin ? (doc.splitTextToSize(value, width) as string[]) : [value]
+      lines.forEach((line, i) => pdfText(doc, line, valueX, y + i * 4, { size: latin ? 9 : fitSize(line, 9, width), color: INK }))
+      y += 5 + (lines.length - 1) * 4
+    }
+    return y
+  }
+  const end = Math.max(column(left, 12, 39, 72), column(rows, 118, 149, 49))
+  doc.setDrawColor(...INK).setLineWidth(0.4).line(12, end - 1, 198, end - 1)
+  return end + 3
+}
+
+/** Continues on a new page when `height` mm would not fit. */
+function room(doc: jsPDF, y: number, height: number): number {
+  if (y + height <= 280) return y
+  doc.addPage()
+  return 18
+}
+
+export function invoicePdf(db: DB, bill: Bill) {
+  const doc = new jsPDF({ format: 'a4', orientation: 'portrait', compress: true })
+  const s = db.settings
   const t = billTotals(db, bill)
-  const startY = letterhead(doc, s, 'Invoice')
+  const admission = bill.source === 'IPD' ? db.admissions.find((a) => a.id === bill.sourceId) : undefined
+
+  const info: [string, string][] = [
+    ['BILL NO', bill.id],
+    ['BILL DATE', fmtDate(bill.date)],
+    [bill.source === 'OPD' ? 'OPD NO' : 'IPD NO', bill.sourceId],
+    ...(admission ? ([
+      ['ADMITTED', fmtDateTime(admission.admittedAt)],
+      ['DISCHARGED', admission.dischargedAt ? fmtDateTime(admission.dischargedAt) : 'Still admitted'],
+    ] as [string, string][]) : []),
+    ['STATUS', t.cancelled ? `Cancelled${t.received > 0 ? ' - refund due' : ''}` : t.state],
+  ]
+  let y = billHeader(doc, db, bill, 'BILL / INVOICE', bill.patientId, info)
 
   const rows = [
+    ...(admission ? bedCharges(admission).map((r) => ['Room charges', 'Room', `${r.days} day(s)`, amt(r.rate), amt(r.days * r.rate)]) : []),
     ...bill.items.map((i) => [i.description, i.kind, String(i.qty), amt(i.rate), amt(i.qty * i.rate)]),
   ]
-  if (t.bed > 0) rows.push(['Room charges (accrued)', 'Room', '', '', amt(t.bed)])
-
   autoTable(doc, {
-    ...tableStyle,
-    startY,
-    head: [['Description', 'Category', 'Qty', 'Rate', 'Amount']],
-    body: rows.length ? rows : [['No charges', '', '', '', amt(0)]],
-    columnStyles: { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } },
+    ...formTable,
+    startY: y,
+    head: [['#', 'Particulars', 'Category', 'Qty', 'Rate', 'Amount']],
+    body: rows.length ? rows.map((r, i) => [String(i + 1), ...r]) : [['', 'No charges', '', '', '', amt(0)]],
+    columnStyles: { 0: { cellWidth: 9 }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } },
   })
 
-  const y = lastY(doc) + 8
-  doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(...SUBTLE)
-  doc.text([
-    `Bill No: ${bill.id}`,
-    `Date: ${fmtDate(bill.date)}`,
-    `Patient: ${p?.name ?? '—'}  (${bill.patientId})`,
-    `Source: ${bill.source}  ·  Ref: ${bill.sourceId}`,
-    `Referred by: ${l.doctorName(p?.referringDoctorId)}`,
-  ], M, y)
-
-  const totals: [string, number][] = [
-    ['Line items', t.items],
-    ['Room charges', t.bed],
-    ['Discount', -t.discount],
-    ['Total', t.total],
-    ['Received', t.received],
-    ['Outstanding', t.outstanding],
+  const totals: [string, string][] = [
+    ['Gross amount', amt(t.subtotal)],
+    ...(t.discount ? [['Discount', amt(-t.discount)] as [string, string]] : []),
+    ['Net amount', amt(t.total)],
+    ['Paid', amt(t.received)],
+    [t.outstanding < 0 ? 'Refund due' : 'Balance due', amt(Math.abs(t.outstanding))],
   ]
+  y = room(doc, lastY(doc) + 3, totals.length * 7 + 14)
   autoTable(doc, {
-    ...tableStyle,
-    startY: y + 4,
-    margin: { left: doc.internal.pageSize.getWidth() - M - 80, right: M },
-    head: [['Summary', 'Amount']],
-    body: totals.map(([k, v]) => [k, amt(v)]),
-    columnStyles: { 1: { halign: 'right' } },
-    styles: { ...tableStyle.styles, fontSize: 9 },
+    ...formTable,
+    startY: y,
+    margin: { left: 118, right: 12 },
+    body: totals,
+    columnStyles: { 0: { fontStyle: 'bold' }, 1: { halign: 'right' } },
   })
+  y = lastY(doc) + 6
+  pdfText(doc, `Net amount in words: ${rupeesInWords(t.total)}`, 12, y, { size: 9, bold: true, color: INK })
+  y += 6
 
-  const endY = lastY(doc) + 10
-  doc.setFontSize(8).setTextColor(...MUTED)
-  if (s.invoiceTerms) doc.text(doc.splitTextToSize(s.invoiceTerms, 120), M, endY)
-  if (s.invoiceFooter) doc.text(s.invoiceFooter, M, endY + 8)
-  if (s.showSignatureLine) doc.setFontSize(9).setTextColor(...NAVY).text('Authorised signatory', doc.internal.pageSize.getWidth() - M, endY + 20, { align: 'right' })
+  const payments = db.payments.filter((p) => p.billId === bill.id)
+  if (payments.length) {
+    autoTable(doc, {
+      ...formTable,
+      startY: room(doc, y, 20),
+      head: [['Receipt', 'Date', 'Method', 'Amount']],
+      body: payments.map((p) => [
+        p.reverses ? `${p.id} (cancels ${p.reverses})` : p.amount < 0 ? `${p.id} (refund)` : p.id,
+        fmtDate(p.date), `${p.method}${p.reference ? ` - ${p.reference}` : ''}`, amt(p.amount),
+      ]),
+      columnStyles: { 3: { halign: 'right' } },
+    })
+    y = lastY(doc) + 6
+  }
+
+  y = room(doc, y, 34)
+  if (bill.discount && bill.discountReason && t.discount) {
+    pdfText(doc, `Discount reason: ${bill.discountReason}`, 12, y, { size: 8.5, color: SUBTLE })
+    y += 5
+  }
+  for (const text of [s.invoiceTerms, s.invoiceFooter].filter(Boolean)) {
+    pdfText(doc, text, 12, y, { size: fitSize(text, 8.5, 130), color: SUBTLE })
+    y += 5
+  }
+  if (s.showSignatureLine) {
+    doc.setDrawColor(...INK).setLineWidth(0.3).line(148, y + 12, 198, y + 12)
+    pdfText(doc, 'Authorised signatory', 198, y + 17, { size: 9, bold: true, align: 'right', color: INK })
+  }
 
   doc.save(`${bill.id}-invoice.pdf`)
 }
 
-/** Receipt for a single payment. */
 export function receiptPdf(db: DB, payment: Payment) {
-  const doc = new jsPDF({ format: 'a4', orientation: 'portrait' })
+  const doc = new jsPDF({ format: 'a4', orientation: 'portrait', compress: true })
   const s = db.settings
   const l = lookup(db)
-  const p = l.patient(payment.patientId)
   const bill = db.bills.find((b) => b.id === payment.billId)
-  const t = bill ? billTotals(db, bill) : null
-  const startY = letterhead(doc, s, 'Receipt')
+  const balance = balanceAt(db, payment)
+  const back = payment.amount < 0
+  const amount = Math.abs(payment.amount)
 
-  doc.setTextColor(...NAVY).setFont('helvetica', 'bold').setFontSize(11).text(`Receipt ${payment.id}`, M, startY + 6)
-  doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(...SUBTLE)
-  doc.text([
-    `Date: ${fmtDate(payment.date)}`,
-    `Patient: ${p?.name ?? '—'}  (${payment.patientId})`,
-    `Bill: ${payment.billId}`,
-    `Method: ${payment.method}${payment.reference ? `  ·  ${payment.reference}` : ''}`,
-    `Received by: ${l.userName(payment.receivedBy)}`,
-  ], M, startY + 14)
+  const y = billHeader(doc, db, bill, payment.reverses ? 'PAYMENT CANCELLATION' : back ? 'REFUND VOUCHER' : 'PAYMENT RECEIPT', payment.patientId, [
+    ['RECEIPT NO', payment.id],
+    ['DATE', fmtDate(payment.date)],
+    ['BILL NO', payment.billId],
+    ['METHOD', payment.method],
+    ...(payment.reference ? [['REFERENCE', payment.reference] as [string, string]] : []),
+  ])
 
   autoTable(doc, {
-    ...tableStyle,
-    startY: startY + 50,
-    head: [['Description', 'Amount']],
-    body: [['Amount received', amt(payment.amount)]],
+    ...formTable,
+    startY: y,
+    head: [['Particulars', 'Amount']],
+    body: [[payment.reverses ? `Cancels payment ${payment.reverses}` : back ? 'Amount refunded' : 'Amount received', amt(amount)]],
     columnStyles: { 1: { halign: 'right' } },
   })
+  let ty = lastY(doc) + 6
+  pdfText(doc, `In words: ${rupeesInWords(amount)}`, 12, ty, { size: 9, bold: true, color: INK })
+  if (payment.note) pdfText(doc, `Reason: ${payment.note}`, 12, (ty += 6), { size: 9, color: INK })
 
-  if (t) {
-    const y = lastY(doc) + 8
-    doc.setFontSize(9).setTextColor(...SUBTLE)
-    doc.text([`Bill total: ${amt(t.total)}`, `Bill received: ${amt(t.received)}`, `Bill outstanding: ${amt(t.outstanding)}`], M, y)
+  // Balance as it stood right after this entry, so an old receipt reprints the same.
+  if (balance) {
+    autoTable(doc, {
+      ...formTable,
+      startY: ty + 4,
+      margin: { left: 118, right: 12 },
+      body: [['Bill amount', amt(balance.total)], ['Paid up to this receipt', amt(balance.paid)], [balance.outstanding < 0 ? 'Refund due' : 'Balance', amt(Math.abs(balance.outstanding))]],
+      columnStyles: { 0: { fontStyle: 'bold' }, 1: { halign: 'right' } },
+    })
+    ty = lastY(doc)
   }
 
-  doc.setFontSize(8).setTextColor(...MUTED)
-  if (s.receiptFooter) doc.text(s.receiptFooter, M, 280)
+  doc.setDrawColor(...INK).setLineWidth(0.3).line(148, ty + 22, 198, ty + 22)
+  pdfText(doc, back ? 'Authorised signatory' : 'Received by', 198, ty + 27, { size: 9, bold: true, align: 'right', color: INK })
+  pdfText(doc, l.userName(payment.receivedBy), 198, ty + 32, { size: 9, align: 'right', color: SUBTLE })
+  if (s.receiptFooter) pdfText(doc, s.receiptFooter, 12, ty + 32, { size: fitSize(s.receiptFooter, 8.5, 130), color: SUBTLE })
 
   doc.save(`${payment.id}-receipt.pdf`)
 }

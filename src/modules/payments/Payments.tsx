@@ -44,7 +44,7 @@ export default function Payments() {
             { header: 'Payment ID', cell: (p) => <span className="text-muted">{p.id}</span> },
             { header: 'Patient', cell: (p) => <Person name={l.patient(p.patientId)?.name} sub={p.patientId} /> },
             { header: 'Bill No.', cell: (p) => p.billId },
-            { header: 'Amount', cell: (p) => <strong>{money(p.amount)}</strong> },
+            { header: 'Amount', cell: (p) => <div><strong className={p.amount < 0 ? 'text-danger' : ''}>{money(p.amount)}</strong>{p.amount < 0 && <p className="text-xs text-muted">{p.reverses ? `Cancels ${p.reverses}` : 'Refund'}</p>}</div> },
             { header: 'Method', cell: (p) => <div>{p.method}{p.reference && <p className="text-xs text-muted">{p.reference}</p>}</div> },
             { header: 'Date', cell: (p) => <span className="whitespace-nowrap">{fmtDate(p.date)}</span> },
             { header: 'Received by', cell: (p) => <span className="whitespace-nowrap">{l.userName(p.receivedBy)}</span> },

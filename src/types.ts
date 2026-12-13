@@ -49,7 +49,31 @@ export interface ReferringDoctor {
   clinic: string
   address: string
   active: boolean
-  cut?: { type: 'percent' | 'flat'; value: number; approvedBy: string; approvedAt: string }
+  cut?: ReferralCut
+}
+
+/** The doctor's share: a percentage of what the patient pays, a fixed ₹ per referred bill, or both. */
+export interface ReferralRate {
+  percent: number
+  flat: number
+}
+
+export interface ReferralCut extends ReferralRate {
+  approvedBy: string
+  approvedAt: string
+  /** Earlier rates: each covered bills dated before `until`. */
+  past?: (ReferralRate & { until: string })[]
+}
+
+/** Money actually handed to a referring doctor. */
+export interface ReferralPayout {
+  id: string
+  doctorId: string
+  amount: number
+  method: PayMethod
+  note: string
+  date: string
+  recordedBy: string
 }
 
 export type AppointmentStatus = 'Booked' | 'Arrived' | 'In Consultation' | 'Completed' | 'Cancelled'
@@ -88,6 +112,8 @@ export interface Admission {
   status: AdmissionStatus
   /** Printed as YES/NO on the discharge summary; absent on older rows and demo data. */
   mediclaim?: boolean
+  /** Daily rates that applied before a bed change: `rate` covered each day before `until`. */
+  pastCharges?: { until: string; rate: number }[]
   createdBy: string
 }
 
@@ -122,7 +148,7 @@ export interface OpdVisit {
 export type BillSource = 'OPD' | 'IPD'
 export type BillItemKind = 'Consultation' | 'Room' | 'Pharmacy' | 'Procedure' | 'Other'
 
-export interface BillItem { id: string; kind: BillItemKind; description: string; qty: number; rate: number; productId?: string }
+export interface BillItem { id: string; kind: BillItemKind; description: string; qty: number; rate: number; productId?: string; /** Stock was deducted when this line was billed. */ stockTaken?: boolean }
 export interface BillEvent { at: string; by: string; note: string }
 
 export interface Bill {
@@ -149,6 +175,12 @@ export interface Payment {
   reference: string
   date: string
   receivedBy: string
+  /** Why money was returned. A refund or cancellation is stored as a negative amount. */
+  note?: string
+  /** The payment this entry cancels. */
+  reverses?: string
+  /** Bill total when the money was taken, so a reprinted receipt shows the balance of that day. */
+  billTotal?: number
 }
 
 export type ProductCategory = 'Medicine' | 'Consumable' | 'Surgical' | 'Other'
@@ -272,6 +304,8 @@ export interface DB {
   users: User[]
   patients: Patient[]
   doctors: ReferringDoctor[]
+  /** Absent in demo data saved before referral payouts existed. */
+  payouts?: ReferralPayout[]
   appointments: Appointment[]
   wards: Ward[]
   beds: Bed[]

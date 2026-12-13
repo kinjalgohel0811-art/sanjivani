@@ -1,7 +1,7 @@
 import type { DB } from '../types'
 import type { Api } from './api'
 import {
-  addBillItem, addPayment, adjustStock, cancelAppointment, changeOwnPassword, dischargeAdmission, removeBillItem,
+  addBillItem, addPayment, addReferralPayout, addRefund, adjustStock, reversePayment, cancelAppointment, changeOwnPassword, dischargeAdmission, removeBillItem,
   resetPassword, saveAdmission, saveAppointment, saveBed, saveCertificate, saveOpdVisit, savePatient, savePrescription,
   saveProduct, saveReferringDoctor, saveSettings, saveStaff, saveWard, setAppointmentStatus, setBillDiscount, setOpdStatus,
   setProductActive, setReferralCut, setStaffActive, startOpdVisit,
@@ -21,7 +21,8 @@ export const demoApi = (commit: Commit, userId: () => string): Api => {
     setAppointmentStatus: (id, status) => run((d, me) => setAppointmentStatus(d, me, id, status)),
     cancelAppointment: (id) => run((d, me) => cancelAppointment(d, me, id)),
     saveReferringDoctor: (input, id) => run((d, me) => saveReferringDoctor(d, me, input, id)),
-    setReferralCut: (doctorId, type, value) => run((d, me) => setReferralCut(d, me, doctorId, type, value)),
+    setReferralCut: (doctorId, percent, flat) => run((d, me) => setReferralCut(d, me, doctorId, percent, flat)),
+    addReferralPayout: (input) => run((d, me) => addReferralPayout(d, me, input)),
     startOpdVisit: async (input) => commit((d) => startOpdVisit(d, userId(), input)),
     saveOpdVisit: async (visitId, input) => commit((d) => saveOpdVisit(d, userId(), visitId, input)),
     setOpdStatus: (visitId, status) => run((d, me) => setOpdStatus(d, me, visitId, status)),
@@ -33,6 +34,8 @@ export const demoApi = (commit: Commit, userId: () => string): Api => {
     addBillItem: (billId, item) => run((d, me) => addBillItem(d, me, billId, item)),
     removeBillItem: (billId, itemId) => run((d, me) => removeBillItem(d, me, billId, itemId)),
     addPayment: async (input) => commit((d) => addPayment(d, input)),
+    addRefund: async (input) => commit((d) => addRefund(d, userId(), input)),
+    reversePayment: async (paymentId, note) => commit((d) => reversePayment(d, userId(), paymentId, note)),
     saveProduct: (input, id) => run((d, me) => saveProduct(d, me, input, id)),
     setProductActive: (id, active) => run((d, me) => setProductActive(d, me, id, active)),
     adjustStock: (input) => run((d, me) => adjustStock(d, me, input)),

@@ -3,10 +3,11 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Eye, Pencil, Plus } from 'lucide-react'
 import { PageHead } from '../../components/Layout'
 import { Actions, Button, Card, DataTable, DateFilter, Drawer, Field, FormError, IconButton, Info, SearchBox, Select, StatusBadge, Toolbar, Person } from '../../components/ui'
-import { useStore, useUser } from '../../store/store'
+import { useStore } from '../../store/store'
 import { lookup } from '../../lib/domain'
 import { fmtDate, inRange, makeRange, matches } from '../../lib/utils'
 import type { DB, ReferringDoctor } from '../../types'
+import ReferralShare from './ReferralShare'
 
 const referredPatientIds = (db: DB, doctorId: string) =>
   new Set([
@@ -89,40 +90,6 @@ export default function Referrals() {
   )
 }
 
-function ReferralCut({ doctor }: { doctor: ReferringDoctor }) {
-  const { db, act, toast } = useStore()
-  const user = useUser()
-  const [type, setType] = useState(doctor.cut?.type ?? 'percent')
-  const [value, setValue] = useState(doctor.cut ? String(doctor.cut.value) : '')
-  const [error, setError] = useState('')
-  const history = db.audit.filter((a) => a.action === 'Referral cut' && a.detail.startsWith(`${doctor.id}:`))
-  const approve = async () => {
-    const v = Number(value)
-    if (!(v >= 0) || value === '' || (type === 'percent' && v > 100)) return setError('Enter a valid value.')
-    setError('')
-    if (!(await act((api) => api.setReferralCut(doctor.id, type, v)))) return
-    toast('Referral cut approved and logged')
-  }
-  return (
-    <Card title="Refer doctor cut">
-      <p className="mb-3 text-xs text-muted">Recorded for reference only. It is not deducted from any bill or payment until the business rules are defined.</p>
-      {user.role === 'admin' ? (
-        <div className="flex flex-wrap items-end gap-2">
-          <Field label="Basis"><select className="input" value={type} onChange={(e) => setType(e.target.value as 'percent' | 'flat')}><option value="percent">Percentage</option><option value="flat">Flat ₹ per referral</option></select></Field>
-          <Field label="Value"><input type="number" min={0} className="input w-28" value={value} onChange={(e) => setValue(e.target.value)} /></Field>
-          <Button variant="primary" onClick={approve}>Approve change</Button>
-        </div>
-      ) : <p>{doctor.cut ? `${doctor.cut.value}${doctor.cut.type === 'percent' ? '%' : ' ₹ per referral'}` : 'Not configured'}</p>}
-      <FormError>{error}</FormError>
-      {history.length > 0 && (
-        <ul className="mt-3 space-y-1 border-t border-line pt-3 text-xs">
-          {history.map((h) => <li key={h.id}><span className="text-muted">{fmtDate(h.at)} · {lookup(db).userName(h.userId)}:</span> {h.detail.slice(doctor.id.length + 2)}</li>)}
-        </ul>
-      )}
-    </Card>
-  )
-}
-
 export function ReferralDetail() {
   const { id } = useParams()
   const { db, can } = useStore()
@@ -150,7 +117,7 @@ export function ReferralDetail() {
           ['Status', <StatusBadge status={doctor.active ? 'Active' : 'Inactive'} />], ['Referred patients', patients.length], ['Total referrals', db.appointments.filter((a) => a.referringDoctorId === doctor.id && !a.cancelled).length],
         ]} />
       </Card>
-      <ReferralCut doctor={doctor} />
+      <ReferralShare doctor={doctor} />
       <Card title="Referred patients" flush>
         <DataTable rows={patients} rowKey={(p) => p.id} onRowClick={can('patients') ? (p) => navigate(`/patients/${p.id}`) : undefined} empty="No patients referred yet." columns={[
           { header: 'Patient ID', cell: (p) => p.id },

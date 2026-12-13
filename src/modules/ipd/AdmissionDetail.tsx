@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, FileSignature, FileText, LogOut, Save, Wallet } from 'lucide-react'
+import { ArrowLeft, BedDouble, FileSignature, FileText, LogOut, Save, Wallet } from 'lucide-react'
 import { PageHead } from '../../components/Layout'
-import { Button, Card, Confirm, Field, Info, Segmented, StatusBadge } from '../../components/ui'
+import { Button, Card, Confirm, Field, Info, Modal, Segmented, StatusBadge } from '../../components/ui'
 import { useStore } from '../../store/store'
-import { accruedBedCharge, admissionDays, billTotals, lookup } from '../../lib/domain'
+import { admissionDays, bedCharges, billTotals, lookup } from '../../lib/domain'
 import { fmtDateTime, money } from '../../lib/utils'
 
 export default function AdmissionDetail() {
@@ -17,6 +17,7 @@ export default function AdmissionDetail() {
   const [f, setF] = useState(() => ({ diagnosis: admission?.diagnosis ?? '', notes: admission?.notes ?? '', mediclaim: admission?.mediclaim ?? false }))
   const set = (patch: Partial<typeof f>) => setF((x) => ({ ...x, ...patch }))
   const [discharging, setDischarging] = useState(false)
+  const [newBed, setNewBed] = useState<string | null>(null)
 
   if (!admission) return <Card>Admission not found. <Link className="text-primary" to="/ipd">Back to IPD</Link></Card>
 
@@ -26,7 +27,9 @@ export default function AdmissionDetail() {
   const bill = l.billForAdmission(admission.id)
   const t = bill ? billTotals(db, bill) : null
   const days = admissionDays(admission)
-  const roomCharge = accruedBedCharge(admission)
+  const roomLines = bedCharges(admission)
+  const taken = new Set(db.admissions.filter((a) => a.status === 'Admitted').map((a) => a.bedId))
+  const freeBeds = db.beds.filter((b) => b.active && !taken.has(b.id))
 
   const save = async () => {
     const payload = {
@@ -35,6 +38,19 @@ export default function AdmissionDetail() {
       mediclaim: f.mediclaim,
     }
     if (await act((api) => api.saveAdmission(payload))) toast('Admission saved')
+  }
+
+  const changeBed = async () => {
+    const next = l.bed(newBed ?? '')
+    if (!next) return
+    const payload = {
+      id: admission.id, patientId: admission.patientId, bedId: next.id, doctorId: admission.doctorId,
+      admittedAt: admission.admittedAt, diagnosis: admission.diagnosis, notes: admission.notes, dailyCharge: next.dailyCharge,
+      mediclaim: admission.mediclaim,
+    }
+    if (!(await act((api) => api.saveAdmission(payload)))) return
+    setNewBed(null)
+    toast(`Moved to ${next.code}`)
   }
 
   const discharge = async () => {
@@ -47,6 +63,7 @@ export default function AdmissionDetail() {
         <Button icon={ArrowLeft} onClick={() => navigate('/ipd')}>IPD</Button>
         {canClinical && <Button icon={FileSignature} onClick={() => navigate(`/ipd/${admission.id}/prescription`)}>Prescription</Button>}
         {canClinical && <Button icon={FileText} onClick={() => navigate(`/ipd/${admission.id}/discharge-summary`)}>Discharge Summary</Button>}
+        {admission.status === 'Admitted' && <Button icon={BedDouble} disabled={!freeBeds.length} onClick={() => setNewBed(freeBeds[0].id)}>Change bed</Button>}
         {admission.status === 'Admitted' && <Button icon={LogOut} onClick={() => setDischarging(true)}>Discharge</Button>}
         <Button variant="primary" icon={Save} onClick={save}>Save</Button>
       </PageHead>
@@ -83,8 +100,10 @@ export default function AdmissionDetail() {
         <div className="space-y-4">
           <Card title="Room charges">
             <dl className="space-y-2 text-sm">
-              <div className="flex justify-between"><dt className="text-muted">{money(admission.dailyCharge)} × {days} day(s)</dt><dd>{money(roomCharge)}</dd></div>
-              <div className="flex justify-between border-t border-line pt-2 font-semibold"><dt>Accrued so far</dt><dd>{money(roomCharge)}</dd></div>
+              {roomLines.map((r, i) => (
+                <div key={i} className="flex justify-between"><dt className="text-muted">{money(r.rate)} × {r.days} day(s)</dt><dd>{money(r.rate * r.days)}</dd></div>
+              ))}
+              <div className="flex justify-between border-t border-line pt-2 font-semibold"><dt>Accrued so far</dt><dd>{money(roomLines.reduce((n, r) => n + r.rate * r.days, 0))}</dd></div>
               <p className="text-xs text-muted">{admission.status === 'Admitted' ? 'Room charges keep accruing until discharge.' : 'Frozen at discharge.'}</p>
             </dl>
           </Card>
@@ -103,6 +122,16 @@ export default function AdmissionDetail() {
         </div>
       </div>
 
+      {newBed !== null && (
+        <Modal title="Change bed" subtitle="The new daily rate applies from today. Earlier days keep the old rate." onClose={() => setNewBed(null)}
+          footer={<><Button onClick={() => setNewBed(null)}>Cancel</Button><Button variant="primary" onClick={changeBed}>Move patient</Button></>}>
+          <Field label="New bed">
+            <select className="input" value={newBed} onChange={(e) => setNewBed(e.target.value)}>
+              {freeBeds.map((b) => <option key={b.id} value={b.id}>{b.code} · {l.ward(b.wardId)?.name} · {money(b.dailyCharge)}/day</option>)}
+            </select>
+          </Field>
+        </Modal>
+      )}
       {discharging && (
         <Confirm
           danger

@@ -93,7 +93,7 @@ const defaultSettings: Settings = {
 export const emptyDB = (): DB => ({
   version: DB_VERSION,
   users: [], patients: [], doctors: [], appointments: [], wards: [], beds: [],
-  admissions: [], opdVisits: [], bills: [], payments: [], products: [], movements: [],
+  admissions: [], opdVisits: [], bills: [], payments: [], payouts: [], products: [], movements: [],
   prescriptions: [], certificates: [], audit: [], settings: defaultSettings,
   seq: { patient: 0, appointment: 0, opd: 0, admission: 0, bill: 0, payment: 0, prescription: 0, certificate: 0, product: 0, movement: 0, misc: 0 },
 })
@@ -121,6 +121,8 @@ export async function loadRemote(): Promise<DB> {
       all('products', 'id'), all('stock_movements', 'id'), all('prescriptions', 'id'), all('certificates', 'created_at', false),
       all('audit_log', 'id', false),
     ])
+  // Added in migration 0010: an older database keeps working without it.
+  const payouts = await all('referral_payouts', 'date', false).catch(() => [] as Row[])
 
   const itemsOf = group(items, 'bill_id')
   const eventsOf = group(events, 'bill_id')
@@ -138,7 +140,10 @@ export async function loadRemote(): Promise<DB> {
       const c = cutOf.get(d.id)
       return {
         id: d.id, name: d.name, speciality: d.speciality, mobile: d.mobile, clinic: d.clinic, address: d.address, active: d.active,
-        cut: c && { type: c.type, value: Number(c.value), approvedBy: c.approved_by, approvedAt: local(c.approved_at) },
+        cut: c && {
+          percent: Number(c.percent ?? (c.type === 'percent' ? c.value : 0)), flat: Number(c.flat ?? (c.type === 'flat' ? c.value : 0)),
+          past: c.past ?? [], approvedBy: c.approved_by, approvedAt: local(c.approved_at),
+        },
       }
     }),
     patients: patients.map((p) => ({
@@ -156,7 +161,7 @@ export async function loadRemote(): Promise<DB> {
     admissions: admissions.map((a) => ({
       id: a.id, patientId: a.patient_id, bedId: a.bed_id, doctorId: a.doctor_id, admittedAt: local(a.admitted_at),
       dischargedAt: a.discharged_at ? local(a.discharged_at) : undefined, diagnosis: a.diagnosis, notes: a.notes,
-      dailyCharge: Number(a.daily_charge), status: a.status, mediclaim: a.mediclaim ?? false, createdBy: a.created_by ?? '',
+      dailyCharge: Number(a.daily_charge), status: a.status, mediclaim: a.mediclaim ?? false, pastCharges: a.past_charges ?? [], createdBy: a.created_by ?? '',
     })),
     opdVisits: opd.map((v) => ({
       id: v.id, patientId: v.patient_id, doctorId: v.doctor_id, appointmentId: v.appointment_id ?? undefined,
@@ -167,14 +172,18 @@ export async function loadRemote(): Promise<DB> {
     bills: bills.map((b) => ({
       id: b.id, source: b.source, sourceId: b.source_id, patientId: b.patient_id, date: b.date,
       items: (itemsOf.get(b.id) ?? []).map((i) => ({
-        id: i.id, kind: i.kind, description: i.description, qty: Number(i.qty), rate: Number(i.rate), productId: i.product_id ?? undefined,
+        id: i.id, kind: i.kind, description: i.description, qty: Number(i.qty), rate: Number(i.rate), productId: i.product_id ?? undefined, stockTaken: i.stock_taken ?? false,
       })),
       discount: Number(b.discount), discountReason: b.discount_reason, createdBy: b.created_by ?? '',
       history: (eventsOf.get(b.id) ?? []).map((e) => ({ at: local(e.at), by: e.by ?? '', note: e.note })),
     })),
     payments: payments.map((p) => ({
       id: p.id, billId: p.bill_id, patientId: p.patient_id, amount: Number(p.amount), method: p.method,
-      reference: p.reference, date: p.date, receivedBy: p.received_by,
+      reference: p.reference, date: p.date, receivedBy: p.received_by, note: p.note || undefined,
+      reverses: p.reverses ?? undefined, billTotal: p.bill_total == null ? undefined : Number(p.bill_total),
+    })),
+    payouts: payouts.map((p) => ({
+      id: p.id, doctorId: p.doctor_id, amount: Number(p.amount), method: p.method, note: p.note, date: p.date, recordedBy: p.recorded_by,
     })),
     products: products.map((p) => ({
       id: p.id, name: p.name, category: p.category, unit: p.unit, price: Number(p.price), cost: Number(p.cost),
@@ -238,8 +247,14 @@ export const remoteApi = (userId: () => string): Api => {
       await ok(from('referring_doctors').insert(row))
       return true
     },
-    setReferralCut: (doctorId, type, value) =>
-      changed(from('referral_cuts').upsert({ doctor_id: doctorId, type, value, approved_by: userId(), approved_at: new Date().toISOString() }), 'doctor_id'),
+    setReferralCut: (doctorId, percent, flat) =>
+      changed(from('referral_cuts').upsert({ doctor_id: doctorId, percent, flat, approved_by: userId(), approved_at: new Date().toISOString() }), 'doctor_id'),
+    addReferralPayout: async (p) => {
+      await ok(from('referral_payouts').insert({
+        doctor_id: p.doctorId, amount: p.amount, method: p.method, note: p.note, date: p.date, recorded_by: userId(),
+      }))
+      return true
+    },
     startOpdVisit: async (input) => {
       const sameDay = (await ok(from('opd_visits').select('id').eq('date', input.date))) as Row[]
       const row = {
@@ -302,6 +317,23 @@ export const remoteApi = (userId: () => string): Api => {
       const saved = (await ok(from('payments').insert({
         bill_id: p.billId, patient_id: bill.patient_id, amount: p.amount, method: p.method, reference: p.reference,
         date: p.date, received_by: p.receivedBy,
+      }).select('id').single())) as Row
+      return saved.id
+    },
+    // The database checks the amount, the admin role and that a payment is cancelled only once.
+    addRefund: async (r) => {
+      const bill = (await ok(from('bills').select('patient_id').eq('id', r.billId).single())) as Row
+      const saved = (await ok(from('payments').insert({
+        bill_id: r.billId, patient_id: bill.patient_id, amount: -r.amount, method: r.method, reference: r.reference,
+        note: r.note, received_by: userId(),
+      }).select('id').single())) as Row
+      return saved.id
+    },
+    reversePayment: async (paymentId, note) => {
+      const p = (await ok(from('payments').select('*').eq('id', paymentId).single())) as Row
+      const saved = (await ok(from('payments').insert({
+        bill_id: p.bill_id, patient_id: p.patient_id, amount: -Number(p.amount), method: p.method, reference: p.reference,
+        note, reverses: paymentId, received_by: userId(),
       }).select('id').single())) as Row
       return saved.id
     },

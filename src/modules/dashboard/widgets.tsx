@@ -145,7 +145,7 @@ export function CollectionChart({ payments, range }: { payments: Payment[]; rang
 }
 
 export function PaymentSplit({ payments, label }: { payments: Payment[]; label: string }) {
-  const parts = (['Cash', 'UPI', 'Card'] as const).map((m) => ({ m, value: sum(payments.filter((p) => p.method === m), (p) => p.amount), color: m === 'Cash' ? 'bg-primary' : m === 'UPI' ? 'bg-success' : 'bg-warning' }))
+  const parts = (['Cash', 'UPI', 'Card'] as const).map((m) => ({ m, value: Math.max(0, sum(payments.filter((p) => p.method === m), (p) => p.amount)), color: m === 'Cash' ? 'bg-primary' : m === 'UPI' ? 'bg-success' : 'bg-warning' }))
   const total = sum(parts, (p) => p.value)
   return (
     <Card title={`Payment methods ${label}`}>

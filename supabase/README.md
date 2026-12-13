@@ -20,7 +20,8 @@ In the SQL Editor, run these files in order:
 7. `migrations/0007_login_alias.sql` (once)
 8. `migrations/0008_reminder_log.sql` (once)
 9. `migrations/0009_print_formats.sql` (once)
-10. `seed.sql` (optional pharmacy catalogue)
+10. `migrations/0010_billing_referrals.sql` (once)
+11. `seed.sql` (optional pharmacy catalogue)
 
 ## 3. Create the first admin
 

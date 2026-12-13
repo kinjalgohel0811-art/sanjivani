@@ -7,6 +7,7 @@ import { bedOccupancy, billTotals, lowStock, lookup } from '../../lib/domain'
 import { inRange, makeRange, money, sum } from '../../lib/utils'
 import { CollectionChart, PaymentSplit } from '../dashboard/widgets'
 import type { BillItemKind } from '../../types'
+import ReferralReport from '../referrals/ReferralReport'
 
 const KINDS: BillItemKind[] = ['Consultation', 'Room', 'Pharmacy', 'Procedure', 'Other']
 
@@ -16,7 +17,7 @@ export default function Analytics() {
   const [range, setRange] = useState(() => makeRange('month'))
 
   const bills = db.bills.filter((b) => inRange(b.date, range)).map((b) => ({ bill: b, t: billTotals(db, b) }))
-  const live = bills.filter((x) => x.t.state !== 'Cancelled')
+  const live = bills.filter((x) => !x.t.cancelled)
   const billed = sum(live, (x) => x.t.total)
   const received = sum(live, (x) => x.t.received)
   const outstanding = sum(live, (x) => Math.max(0, x.t.outstanding))
@@ -76,6 +77,8 @@ export default function Analytics() {
           ]} />
         </Card>
       </div>
+
+      <ReferralReport range={range} />
 
       <Card title="Recent bills" flush>
         <DataTable rows={bills.slice().sort((a, b) => b.bill.date.localeCompare(a.bill.date)).slice(0, 10)} rowKey={(x) => x.bill.id} empty="No bills in this period." columns={[

@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, CircleAlert, CircleCheck, Download, Eye, Pencil, Plus, ReceiptText, Trash2, Wallet } from 'lucide-react'
+import { ArrowLeft, CircleAlert, CircleCheck, Download, Eye, Pencil, Plus, ReceiptText, Trash2, Undo2, Wallet } from 'lucide-react'
 import { PageHead } from '../../components/Layout'
 import { Actions, Button, Card, DataTable, DateFilter, Field, FormError, IconButton, Info, Modal, SearchBox, Select, Stat, StatusBadge, Toolbar, Person, Badge } from '../../components/ui'
 import { useStore, useUser } from '../../store/store'
 import { billTotals, lookup } from '../../lib/domain'
-import { invoicePdf } from '../../lib/pdf'
+import { invoicePdf, receiptPdf } from '../../lib/pdf'
 import { fmtDate, fmtDateTime, inRange, makeRange, matches, money, sum } from '../../lib/utils'
-import type { Bill, BillItemKind } from '../../types'
+import type { Bill, BillItemKind, PayMethod, Payment } from '../../types'
 import PaymentForm from '../payments/PaymentForm'
 
 export default function Billing() {
@@ -146,9 +146,56 @@ function ChargeModal({ bill, onClose }: { bill: Bill; onClose: () => void }) {
         </Field>
         <Field label="Description" required><input className="input" value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Quantity" required><input type="number" min={1} className="input" value={qty} onChange={(e) => setQty(e.target.value)} /></Field>
+          <Field label="Quantity" required hint={productId ? `${db.products.find((p) => p.id === productId)?.stockQty ?? 0} in stock` : undefined}><input type="number" min={1} className="input" value={qty} onChange={(e) => setQty(e.target.value)} /></Field>
           <Field label="Rate (₹)" required><input type="number" min={0} className="input" value={rate} onChange={(e) => setRate(e.target.value)} /></Field>
         </div>
+        <FormError>{error}</FormError>
+        <button type="submit" hidden />
+      </form>
+    </Modal>
+  )
+}
+
+/** Admin only: give back an overpayment, or cancel a payment entered by mistake. */
+function ReturnModal({ bill, payment, onClose }: { bill: Bill; payment?: Payment; onClose: () => void }) {
+  const { db, act, toast } = useStore()
+  const overpaid = Math.max(0, -billTotals(db, bill).outstanding)
+  const [amount, setAmount] = useState(String(overpaid))
+  const [method, setMethod] = useState<PayMethod>('Cash')
+  const [reference, setReference] = useState('')
+  const [note, setNote] = useState('')
+  const [error, setError] = useState('')
+
+  const submit = async () => {
+    const value = Number(amount)
+    if (!note.trim()) return setError('Give a reason.')
+    if (!payment && !(value > 0 && value <= overpaid)) return setError(`Refund between ₹1 and ${money(overpaid)}.`)
+    if (!payment && method === 'UPI' && !reference.trim()) return setError('Enter the UPI transaction reference.')
+    const id = await act((api) => payment
+      ? api.reversePayment(payment.id, note.trim())
+      : api.addRefund({ billId: bill.id, amount: value, method, reference: method === 'UPI' ? reference.trim() : '', note: note.trim() }))
+    if (!id) return
+    toast(payment ? `${payment.id} cancelled` : `${money(value)} refunded · ${id}`)
+    onClose()
+  }
+
+  return (
+    <Modal title={payment ? `Cancel payment · ${payment.id}` : `Refund · ${bill.id}`}
+      subtitle={payment ? `${money(payment.amount)} by ${payment.method}. The entry stays on record with a cancelling entry.` : `${money(overpaid)} has been overpaid on this bill.`}
+      onClose={onClose} footer={<><Button onClick={onClose}>Close</Button><Button variant="primary" onClick={submit}>{payment ? 'Cancel payment' : 'Save refund'}</Button></>}>
+      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); submit() }}>
+        {!payment && (
+          <>
+            <Field label="Amount (₹)" required><input type="number" min={1} max={overpaid} className="input" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
+            <Field label="Method">
+              <select className="input" value={method} onChange={(e) => setMethod(e.target.value as PayMethod)}>
+                {(['Cash', 'UPI', 'Card'] as PayMethod[]).map((m) => <option key={m}>{m}</option>)}
+              </select>
+            </Field>
+            {method === 'UPI' && <Field label="Transaction reference" required><input className="input" value={reference} onChange={(e) => setReference(e.target.value)} /></Field>}
+          </>
+        )}
+        <Field label="Reason" required><input className="input" autoFocus value={note} onChange={(e) => setNote(e.target.value)} /></Field>
         <FormError>{error}</FormError>
         <button type="submit" hidden />
       </form>
@@ -165,6 +212,7 @@ export function BillDetail() {
   const [editing, setEditing] = useState(false)
   const [charging, setCharging] = useState(false)
   const [paying, setPaying] = useState(false)
+  const [returning, setReturning] = useState<Payment | 'refund' | null>(null)
 
   const bill = db.bills.find((b) => b.id === id)
   if (!bill) return <Card>Bill not found. <Link className="text-primary" to="/billing">Back to billing</Link></Card>
@@ -178,9 +226,10 @@ export function BillDetail() {
     <>
       <PageHead title={bill.id} description={`${p?.name ?? '—'} · ${bill.source} · ${fmtDate(bill.date)}`}>
         <Button icon={ArrowLeft} onClick={() => navigate('/billing')}>Billing</Button>
-        <Button icon={Plus} disabled={!mayEdit} onClick={() => setCharging(true)}>Add charge</Button>
-        <Button icon={Pencil} disabled={!mayEdit} onClick={() => setEditing(true)}>Discount</Button>
+        <Button icon={Plus} disabled={!mayEdit || t.cancelled} onClick={() => setCharging(true)}>Add charge</Button>
+        <Button icon={Pencil} disabled={!mayEdit || t.cancelled} onClick={() => setEditing(true)}>Discount</Button>
         <Button icon={Download} onClick={() => invoicePdf(db, bill)}>PDF</Button>
+        {user.role === 'admin' && t.outstanding < 0 && <Button icon={Undo2} onClick={() => setReturning('refund')}>Refund</Button>}
         {can('payments') && <Button variant="primary" icon={Wallet} disabled={t.outstanding <= 0} onClick={() => setPaying(true)}>Receive payment</Button>}
       </PageHead>
 
@@ -215,8 +264,16 @@ export function BillDetail() {
             <DataTable rows={payments} rowKey={(x) => x.id} empty="No payment received yet." columns={[
               { header: 'Payment ID', cell: (x) => x.id },
               { header: 'Date', cell: (x) => fmtDate(x.date) },
-              { header: 'Method', cell: (x) => `${x.method}${x.reference ? ` · ${x.reference}` : ''}` },
-              { header: 'Amount', className: 'text-right', cell: (x) => <strong>{money(x.amount)}</strong> },
+              { header: 'Method', cell: (x) => <div>{x.method}{x.reference ? ` · ${x.reference}` : ''}{x.note && <p className="text-xs text-muted">{x.reverses ? `Cancels ${x.reverses}` : 'Refund'}: {x.note}</p>}</div> },
+              { header: 'Amount', className: 'text-right', cell: (x) => <strong className={x.amount < 0 ? 'text-danger' : ''}>{money(x.amount)}</strong> },
+              {
+                header: '', className: 'text-right', cell: (x) => (
+                  <Actions>
+                    <IconButton icon={Download} label="Download receipt PDF" onClick={() => receiptPdf(db, x)} />
+                    {user.role === 'admin' && x.amount > 0 && !payments.some((y) => y.reverses === x.id) && <IconButton icon={Undo2} label="Cancel this payment" onClick={() => setReturning(x)} />}
+                  </Actions>
+                ),
+              },
             ]} />
           </Card>
         </div>
@@ -248,6 +305,7 @@ export function BillDetail() {
       {editing && <DiscountModal bill={bill} onClose={() => setEditing(false)} />}
       {charging && <ChargeModal bill={bill} onClose={() => setCharging(false)} />}
       {paying && <PaymentForm billId={bill.id} onClose={() => setPaying(false)} />}
+      {returning && <ReturnModal bill={bill} payment={returning === 'refund' ? undefined : returning} onClose={() => setReturning(null)} />}
     </>
   )
 }

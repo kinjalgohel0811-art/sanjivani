@@ -1,11 +1,13 @@
 import {
   ROLE_LABEL,
   type Admission, type Appointment, type AppointmentStatus, type Bed, type BillItem, type Certificate, type DB,
-  type MovementType, type OpdStatus, type OpdVisit, type Patient, type Payment, type Prescription, type Product,
+  type MovementType, type OpdStatus, type PayMethod, type OpdVisit, type Patient, type Payment, type Prescription, type Product,
   type ReferringDoctor, type Role, type Settings, type Ward,
 } from '../types'
 import { nowStamp, today } from '../lib/utils'
-import { admissionDays, billTotals } from '../lib/domain'
+import { admissionDays, billTotals, isCancelledBill } from '../lib/domain'
+import { currentRate, describeRate, referralSummary } from '../lib/referral'
+import { makeRange } from '../lib/utils'
 
 export const audit = (db: DB, userId: string, action: string, detail: string) => {
   db.audit.unshift({ id: `AU-${++db.seq.misc}`, at: nowStamp(), userId, action, detail })
@@ -64,11 +66,24 @@ export const saveReferringDoctor = (db: DB, userId: string, input: Omit<Referrin
   audit(db, userId, 'Referring doctor added', `${newId} · ${input.name}`)
 }
 
-export const setReferralCut = (db: DB, userId: string, doctorId: string, type: 'percent' | 'flat', value: number) => {
+export const setReferralCut = (db: DB, userId: string, doctorId: string, percent: number, flat: number) => {
   const doctor = db.doctors.find((x) => x.id === doctorId)
   if (!doctor) return
-  doctor.cut = { type, value, approvedBy: userId, approvedAt: nowStamp() }
-  audit(db, userId, 'Referral cut', `${doctorId}: ${doctor.name} set to ${type === 'percent' ? `${value}%` : `₹${value} per referral`}`)
+  if (!(percent >= 0 && percent <= 100 && flat >= 0)) throw new Error('Enter a percentage from 0 to 100 and a fixed amount of 0 or more.')
+  const past = [...(doctor.cut?.past ?? [])]
+  // Bills before today keep the rate that applied to them.
+  if (doctor.cut && !past.some((p) => p.until === today())) past.push({ until: today(), ...currentRate(doctor.cut) })
+  doctor.cut = { percent, flat, past, approvedBy: userId, approvedAt: nowStamp() }
+  audit(db, userId, 'Referral cut', `${doctorId}: ${doctor.name} set to ${describeRate({ percent, flat })}`)
+}
+
+export const addReferralPayout = (db: DB, userId: string, input: { doctorId: string; amount: number; method: PayMethod; note: string; date: string }) => {
+  const doctor = db.doctors.find((x) => x.id === input.doctorId)
+  if (!doctor) throw new Error('That doctor no longer exists.')
+  const { pending } = referralSummary(db, doctor, makeRange('all'))
+  if (!(input.amount > 0) || input.amount > pending) throw new Error(`Amount must be above 0 and at most the pending ₹${pending}.`)
+  db.payouts = [...(db.payouts ?? []), { ...input, id: `RP-${++db.seq.misc}`, recordedBy: userId }]
+  audit(db, userId, 'Referral payout', `${doctor.id}: ₹${input.amount} given to ${doctor.name}`)
 }
 
 export interface OpdInput extends Omit<OpdVisit, 'id' | 'token' | 'status' | 'billId'> {
@@ -139,6 +154,11 @@ export const saveAdmission = (db: DB, userId: string, input: Omit<Admission, 'id
   }
   const prev = existingId ? db.admissions.find((a) => a.id === existingId) : undefined
   if (prev) {
+    const past = prev.pastCharges ?? []
+    // A new rate applies from today; earlier days keep the old one.
+    if (prev.status === 'Admitted' && rest.dailyCharge !== prev.dailyCharge && today() > prev.admittedAt.slice(0, 10) && !past.some((p) => p.until === today())) {
+      prev.pastCharges = [...past, { until: today(), rate: prev.dailyCharge }]
+    }
     Object.assign(prev, rest)
     audit(db, userId, 'Admission updated', `${prev.id} · bed ${rest.bedId}`)
     return prev.id
@@ -199,7 +219,9 @@ export const addBillItem = (db: DB, userId: string, billId: string, input: Omit<
   if (!b) throw new Error('That bill no longer exists.')
   if (!input.description.trim()) throw new Error('Enter a description for the charge.')
   if (!(input.qty > 0) || !(input.rate >= 0)) throw new Error('Quantity and rate must be positive.')
-  b.items.push({ ...input, id: `IT-${++db.seq.misc}` })
+  if (isCancelledBill(db, b)) throw new Error('This visit was cancelled, so nothing can be added to its bill.')
+  if (input.productId) adjustStock(db, userId, { productId: input.productId, type: 'Out', qty: input.qty, reason: `Billed on ${billId}`, refId: billId })
+  b.items.push({ ...input, stockTaken: !!input.productId, id: `IT-${++db.seq.misc}` })
   b.history.push({ at: nowStamp(), by: userId, note: `Added ${input.qty} × ${input.description} @ ₹${input.rate}` })
   audit(db, userId, 'Bill charge added', `${billId}: ${input.description} ₹${input.qty * input.rate}`)
 }
@@ -210,6 +232,9 @@ export const removeBillItem = (db: DB, userId: string, billId: string, itemId: s
   if (!b) return
   const item = b.items.find((i) => i.id === itemId)
   if (!item) return
+  if (item.stockTaken && item.productId) {
+    adjustStock(db, userId, { productId: item.productId, type: 'In', qty: item.qty, reason: `Removed from ${billId}`, refId: billId })
+  }
   b.items = b.items.filter((i) => i.id !== itemId)
   b.history.push({ at: nowStamp(), by: userId, note: `Removed ${item.description}` })
   audit(db, userId, 'Bill charge removed', `${billId}: ${item.description}`)
@@ -218,12 +243,54 @@ export const removeBillItem = (db: DB, userId: string, billId: string, itemId: s
 export const addPayment = (db: DB, input: Omit<Payment, 'id' | 'patientId'>): string => {
   const bill = db.bills.find((b) => b.id === input.billId)
   if (!bill) throw new Error('That bill no longer exists.')
-  const due = billTotals(db, bill).outstanding
+  const t = billTotals(db, bill)
+  const due = t.outstanding
   if (input.amount <= 0 || input.amount > due) throw new Error('Payment amount must be between 1 and the outstanding balance.')
   const id = `PAY-${++db.seq.payment}`
-  db.payments.push({ ...input, id, patientId: bill.patientId })
+  db.payments.push({ ...input, id, patientId: bill.patientId, billTotal: t.total })
   bill.history.push({ at: nowStamp(), by: input.receivedBy, note: `${input.method} payment ₹${input.amount} (${id})` })
   return id
+}
+
+const onlyAdmin = (db: DB, userId: string) => {
+  if (db.users.find((u) => u.id === userId)?.role !== 'admin') throw new Error('Only an admin can return money or cancel a payment.')
+}
+
+/** Money going back to the patient, stored as a negative payment so every total stays right. */
+const giveBack = (db: DB, userId: string, billId: string, amount: number, method: PayMethod, reference: string, note: string, reverses?: string): string => {
+  const bill = db.bills.find((b) => b.id === billId)!
+  const id = `PAY-${++db.seq.payment}`
+  db.payments.push({
+    id, billId, patientId: bill.patientId, amount: -amount, method, reference, date: today(), receivedBy: userId,
+    note, reverses, billTotal: billTotals(db, bill).total,
+  })
+  const what = reverses ? `Cancelled ${reverses}` : `${method} refund`
+  bill.history.push({ at: nowStamp(), by: userId, note: `${what} ₹${amount} (${id}) — ${note}` })
+  audit(db, userId, reverses ? 'Payment cancelled' : 'Refund', `${billId}: ₹${amount} — ${note}`)
+  return id
+}
+
+export const addRefund = (db: DB, userId: string, input: { billId: string; amount: number; method: PayMethod; reference: string; note: string }): string => {
+  onlyAdmin(db, userId)
+  const bill = db.bills.find((b) => b.id === input.billId)
+  if (!bill) throw new Error('That bill no longer exists.')
+  const overpaid = -billTotals(db, bill).outstanding
+  if (!(input.amount > 0) || input.amount > overpaid) throw new Error('Only the overpaid amount can be refunded.')
+  if (!input.note.trim()) throw new Error('Give a reason for the refund.')
+  return giveBack(db, userId, input.billId, input.amount, input.method, input.reference, input.note.trim())
+}
+
+/** Cancels a payment entered by mistake. The original stays on record next to the cancelling entry. */
+export const reversePayment = (db: DB, userId: string, paymentId: string, note: string): string => {
+  onlyAdmin(db, userId)
+  const p = db.payments.find((x) => x.id === paymentId)
+  if (!p || p.amount <= 0) throw new Error('Only a received payment can be cancelled.')
+  if (db.payments.some((x) => x.reverses === paymentId)) throw new Error('That payment is already cancelled.')
+  if (!note.trim()) throw new Error('Give a reason for cancelling the payment.')
+  if (db.payments.filter((x) => x.billId === p.billId).reduce((n, x) => n + x.amount, 0) < p.amount) {
+    throw new Error('Part of this money has already been refunded.')
+  }
+  return giveBack(db, userId, p.billId, p.amount, p.method, p.reference, note.trim(), paymentId)
 }
 
 export const saveProduct = (db: DB, userId: string, input: Omit<Product, 'id'> & { id?: string }, id?: string) => {
