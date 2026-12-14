@@ -24,25 +24,17 @@ const PRINT_TITLE: Record<Certificate['type'], string> = {
 const b = (text: string): CertRun => ({ text, bold: true, underline: true })
 const t = (text: string): CertRun => ({ text })
 
-/** He / his for a man, She / her for a woman; both options when the gender is unknown or the form is blank. */
-function pronouns(gender: Gender | undefined, blank: boolean) {
-  if (!blank && gender === 'Male') return { he: 'He', his: 'his' }
-  if (!blank && gender === 'Female') return { he: 'She', his: 'her' }
-  return { he: 'He/She', his: 'his/her' }
-}
-
 /**
  * The single source of truth for the certificate wording. The HTML paper and the PDF
  * both render these runs, so the printed and on-screen documents never drift apart.
  */
 export function certificateContent(
   cert: Certificate,
-  { blank, patientName, gender }: { blank: boolean; patientName: string; gender?: Gender },
+  { blank, patientName }: { blank: boolean; patientName: string; gender?: Gender },
 ): CertificateContent {
   const fill = (v: string) => (blank || !v.trim() ? BLANK : v.trim())
   const dateFill = (v: string) => (blank || !v ? BLANK : fmtDate(v))
   const title = PRINT_TITLE[cert.type]
-  const { he, his } = pronouns(gender, blank)
   const remarks = !blank && cert.remarks?.trim() ? [{ text: 'Remarks: ', bold: true }, t(cert.remarks.trim())] : null
 
   if (cert.type === 'fitness') {
@@ -56,24 +48,19 @@ export function certificateContent(
         ...(blank || !patientName.trim() ? [t('Mr./Mrs./Miss '), b(BLANK)] : [b(patientName.trim())]),
         t(' is/was suffering from '),
         b(fill(cert.diagnosis)),
-        t(`. ${he} is/was under my treatment from Dt. `),
+        t('. He/She is/was under my treatment from Dt. '),
         b(dateFill(cert.treatmentFrom)),
         t(' to Dt. '),
         b(dateFill(cert.treatmentTo)),
-        t(`. ${he} is/was advised rest for `),
+        t('. He/She is/was advised rest for '),
         b(fill(cert.restFor)),
-        t(`. ${he} is/was fit to resume ${his} duties from `),
+        t('. He/She is/was fit to resume his/her duties from '),
         b(dateFill(cert.fitFrom)),
-        t(`. ${he} was admitted on `),
-        b(dateFill(cert.admittedOn)),
-        t(' and discharged on '),
-        b(dateFill(cert.dischargedOn)),
         t('.'),
       ],
     }
   }
 
-  const HE = he.toUpperCase().replace('/', ' / ')
   return {
     title,
     salutation: [{ text: 'TO WHOM SO EVER IT MAY CONCERN,', bold: true }],
@@ -83,9 +70,13 @@ export function certificateContent(
       b(fill(patientName)),
       t(' IS / WAS SUFFERING FROM '),
       b(fill(cert.diagnosis)),
-      t(`. ${HE} IS / WAS UNDER MY TREATMENT SINCE LAST `),
+      t('. HE / SHE IS / WAS UNDER MY TREATMENT SINCE LAST '),
       b(fill(cert.sinceDays)),
-      t(` DAYS. ${HE} IS / WAS ADVISED TO TAKE MEDICINE AND FOLLOW UP ON OPD BASIS REGULARLY.`),
+      t(' DAYS. HE / SHE IS / WAS ADVISED TO TAKE MEDICINE AND FOLLOW UP ON OPD BASIS REGULARLY. HE / SHE WAS ADMITTED ON '),
+      b(dateFill(cert.admittedOn)),
+      t(' AND DISCHARGED ON '),
+      b(dateFill(cert.dischargedOn)),
+      t('.'),
     ],
   }
 }
