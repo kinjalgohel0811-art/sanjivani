@@ -141,6 +141,10 @@ function Editor({ existing }: { existing?: Certificate }) {
                     <Field label="Treatment to"><input type="date" className="input" value={f.treatmentTo} onChange={(e) => set({ treatmentTo: e.target.value })} /></Field>
                   </div>
                   <Field label="Rest advised"><input className="input" value={f.restFor} placeholder="e.g. 5 days" onChange={(e) => set({ restFor: e.target.value })} /></Field>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field label="Admitted on"><input type="date" className="input" value={f.admittedOn} onChange={(e) => set({ admittedOn: e.target.value })} /></Field>
+                    <Field label="Discharged on"><input type="date" className="input" value={f.dischargedOn} onChange={(e) => set({ dischargedOn: e.target.value })} /></Field>
+                  </div>
                   <Field label="Fit to resume duties from"><input type="date" className="input" value={f.fitFrom} onChange={(e) => set({ fitFrom: e.target.value })} /></Field>
                 </>
               )}
