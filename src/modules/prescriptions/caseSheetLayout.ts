@@ -76,8 +76,6 @@ export function caseSheetPrims(input: CaseSheetInput): Prim[] {
   out.push({ t: 'line', x1: COL, y1: 85.5, x2: COL, y2: 262, w: 0.4, color: INK })
   heading(out, L, 94, 'VITALS')
   const vitals: [string, string, string][] = [
-    ['HEIGHT', num(v?.height), 'cm'],
-    ['WEIGHT', num(v?.weight), 'kg'],
     ['TEMP', num(v?.temperature), '°F'],
     ['PULSE', num(v?.pulse), '/min'],
     ['BP', v?.bp ?? '', 'mmHg'],

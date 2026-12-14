@@ -52,7 +52,7 @@ const local = (value: string) => {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
 }
 
-const emptyVitals = { bp: '', pulse: null, temperature: null, weight: null, height: null, spo2: null }
+const emptyVitals = { bp: '', pulse: null, temperature: null, spo2: null }
 
 const SETTINGS_COLUMNS: Record<keyof Settings, string> = {
   hospitalName: 'hospital_name', tagline: 'tagline', logo: 'logo', stamp: 'stamp', letterhead: 'letterhead', mobile: 'mobile', headerDoctor: 'header_doctor',

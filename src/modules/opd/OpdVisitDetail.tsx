@@ -27,8 +27,6 @@ export default function OpdVisitDetail() {
     bp: visit?.vitals.bp ?? '',
     pulse: fromNum(visit?.vitals.pulse ?? null),
     temperature: fromNum(visit?.vitals.temperature ?? null),
-    weight: fromNum(visit?.vitals.weight ?? null),
-    height: fromNum(visit?.vitals.height ?? null),
     spo2: fromNum(visit?.vitals.spo2 ?? null),
   }))
   const set = (patch: Partial<typeof f>) => setF((x) => ({ ...x, ...patch }))
@@ -41,7 +39,7 @@ export default function OpdVisitDetail() {
 
   const save = async () => {
     const vitals: Vitals = canClinical
-      ? { bp: f.bp, pulse: toNum(f.pulse), temperature: toNum(f.temperature), weight: toNum(f.weight), height: toNum(f.height), spo2: toNum(f.spo2) }
+      ? { bp: f.bp, pulse: toNum(f.pulse), temperature: toNum(f.temperature), spo2: toNum(f.spo2) }
       : visit.vitals
     const payload = {
       patientId: visit.patientId, doctorId: visit.doctorId, appointmentId: visit.appointmentId,
@@ -90,8 +88,6 @@ export default function OpdVisitDetail() {
               <Field label="Blood pressure"><input className="input" value={f.bp} onChange={(e) => set({ bp: e.target.value })} placeholder="120/80" disabled={!canClinical} /></Field>
               <Field label="Pulse (bpm)"><input type="number" className="input" value={f.pulse} onChange={(e) => set({ pulse: e.target.value })} disabled={!canClinical} /></Field>
               <Field label="Temperature (°F)"><input type="number" className="input" value={f.temperature} onChange={(e) => set({ temperature: e.target.value })} disabled={!canClinical} /></Field>
-              <Field label="Weight (kg)"><input type="number" className="input" value={f.weight} onChange={(e) => set({ weight: e.target.value })} disabled={!canClinical} /></Field>
-              <Field label="Height (cm)"><input type="number" className="input" value={f.height} onChange={(e) => set({ height: e.target.value })} disabled={!canClinical} /></Field>
               <Field label="SpO₂ (%)"><input type="number" className="input" value={f.spo2} onChange={(e) => set({ spo2: e.target.value })} disabled={!canClinical} /></Field>
             </div>
           </Card>

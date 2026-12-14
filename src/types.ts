@@ -125,8 +125,6 @@ export interface Vitals {
   bp: string
   pulse: number | null
   temperature: number | null
-  weight: number | null
-  height: number | null
   spo2: number | null
 }
 

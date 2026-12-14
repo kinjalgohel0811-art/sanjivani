@@ -6,7 +6,7 @@ import { matches, nowStamp, today } from '../../lib/utils'
 import type { OpdVisit, Vitals } from '../../types'
 import PatientForm from '../patients/PatientForm'
 
-export const emptyVitals = (): Vitals => ({ bp: '', pulse: null, temperature: null, weight: null, height: null, spo2: null })
+export const emptyVitals = (): Vitals => ({ bp: '', pulse: null, temperature: null, spo2: null })
 
 interface Props {
   appointmentId?: string

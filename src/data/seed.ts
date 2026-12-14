@@ -6,7 +6,7 @@ import { DB_VERSION } from '../types'
 import { addDays, today } from '../lib/utils'
 import { DEFAULT_PERMISSIONS } from './permissions'
 
-const emptyVitals = (): Vitals => ({ bp: '', pulse: null, temperature: null, weight: null, height: null, spo2: null })
+const emptyVitals = (): Vitals => ({ bp: '', pulse: null, temperature: null, spo2: null })
 
 /** [name, age, gender, mobile, address, referringDoctorId, bloodGroup, registered offset in days] */
 const patientRows: [string, number, Gender, string, string, string, string, number][] = [
