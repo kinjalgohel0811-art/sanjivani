@@ -100,7 +100,8 @@ export function caseSheetPrims(input: CaseSheetInput): Prim[] {
 
   heading(out, L, 205, 'INVESTIGATION')
   heading(out, L, 252, 'FOLLOW UP DATE')
-  out.push({ t: 'line', x1: L, y1: 259, x2: COL - 3, y2: 259, w: 0.2, color: MUTED, dash: true })
+  if (visit?.followUpDate) out.push({ t: 'text', x: L, y: 258, s: fmtDate(visit.followUpDate), size: 9.5, bold: true, color: INK })
+  else out.push({ t: 'line', x1: L, y1: 259, x2: COL - 3, y2: 259, w: 0.2, color: MUTED, dash: true })
 
   // Right column: the free writing area, headed by the complaints.
   heading(out, COL + 4, 94, 'PRESENTING COMPLAINT(S) :')

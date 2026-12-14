@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, Check, FileSignature, FileText, Play, Save, Wallet } from 'lucide-react'
 import { PageHead } from '../../components/Layout'
 import { Button, Card, Field, Info, StatusBadge } from '../../components/ui'
+import FollowUpCard from '../../components/FollowUpCard'
 import { useStore } from '../../store/store'
 import { billTotals, lookup } from '../../lib/domain'
 import { fmtDate, fmtTime, money } from '../../lib/utils'
@@ -107,6 +108,7 @@ export default function OpdVisitDetail() {
               ['Consultation fee', <input type="number" min={0} className="input h-8 w-28" value={f.consultationFee} onChange={(e) => set({ consultationFee: Math.max(0, Number(e.target.value)) })} />],
             ]} />
           </Card>
+          <FollowUpCard source="OPD" id={visit.id} date={visit.followUpDate} />
           {bill && t && (
             <Card title="Consultation bill" action={<StatusBadge status={t.state} />}>
               <dl className="space-y-2 text-sm">

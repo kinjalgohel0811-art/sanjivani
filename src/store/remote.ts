@@ -75,7 +75,7 @@ const defaultSettings: Settings = {
 export const emptyDB = (): DB => ({
   version: DB_VERSION,
   users: [], patients: [], doctors: [], appointments: [], wards: [], beds: [],
-  admissions: [], opdVisits: [], bills: [], payments: [], payouts: [], products: [], movements: [],
+  admissions: [], opdVisits: [], bills: [], payments: [], payouts: [], products: [], charges: [], movements: [],
   prescriptions: [], certificates: [], audit: [], settings: defaultSettings,
   seq: { patient: 0, appointment: 0, opd: 0, admission: 0, bill: 0, payment: 0, prescription: 0, certificate: 0, product: 0, movement: 0, misc: 0 },
 })
@@ -139,13 +139,13 @@ export function toDB(rows: Rows): DB {
     admissions: admissions.map((a) => ({
       id: a.id, patientId: a.patient_id, bedId: a.bed_id, doctorId: a.doctor_id, admittedAt: local(a.admitted_at),
       dischargedAt: a.discharged_at ? local(a.discharged_at) : undefined, diagnosis: a.diagnosis, notes: a.notes,
-      dailyCharge: Number(a.daily_charge), status: a.status, mediclaim: a.mediclaim ?? false, pastCharges: a.past_charges ?? [], createdBy: a.created_by ?? '',
+      dailyCharge: Number(a.daily_charge), status: a.status, mediclaim: a.mediclaim ?? false, pastCharges: a.past_charges ?? [], followUpDate: a.follow_up ?? undefined, createdBy: a.created_by ?? '',
     })),
     opdVisits: opd.map((v) => ({
       id: v.id, patientId: v.patient_id, doctorId: v.doctor_id, appointmentId: v.appointment_id ?? undefined,
       date: v.date, time: v.time.slice(0, 5), token: v.token, status: v.status, chiefComplaint: v.chief_complaint,
       vitals: { ...emptyVitals, ...(v.vitals ?? {}) }, diagnosis: v.diagnosis, notes: v.notes,
-      consultationFee: Number(v.consultation_fee), billId: v.bill_id ?? undefined,
+      consultationFee: Number(v.consultation_fee), billId: v.bill_id ?? undefined, followUpDate: v.follow_up ?? undefined,
     })),
     bills: bills.map((b) => ({
       id: b.id, source: b.source, sourceId: b.source_id, patientId: b.patient_id, date: b.date,
@@ -163,6 +163,8 @@ export function toDB(rows: Rows): DB {
     payouts: payouts.map((p) => ({
       id: p.id, doctorId: p.doctor_id, amount: Number(p.amount), method: p.method, note: p.note, date: p.date, recordedBy: p.recorded_by,
     })),
+    // Absent in copies saved before migration 0013.
+    charges: (rows.charges ?? []).map((c) => ({ id: c.id, name: c.name, rate: Number(c.rate), active: c.active })),
     products: products.map((p) => ({
       id: p.id, name: p.name, category: p.category, unit: p.unit, price: Number(p.price), cost: Number(p.cost),
       stockQty: Number(p.stock_qty), reorderLevel: Number(p.reorder_level), active: p.active,
@@ -252,6 +254,7 @@ export const remoteApi = (userId: () => string): Api => {
       await changed(from('opd_visits').update(row).eq('id', visitId))
       return visitId
     },
+    setFollowUp: (source, id, date) => changed(from(source === 'OPD' ? 'opd_visits' : 'admissions').update({ follow_up: date }).eq('id', id)),
     setOpdStatus: (visitId, status) => changed(from('opd_visits').update({ status }).eq('id', visitId)),
     saveAdmission: async (input) => {
       const row = {
@@ -315,6 +318,13 @@ export const remoteApi = (userId: () => string): Api => {
       }).select('id').single())) as Row
       return saved.id
     },
+    saveCharge: async (c, id) => {
+      const row = { name: c.name, rate: c.rate, active: c.active }
+      if (id) return changed(from('charges').update(row).eq('id', id))
+      await ok(from('charges').insert(row))
+      return true
+    },
+    setChargeActive: (id, active) => changed(from('charges').update({ active }).eq('id', id)),
     saveProduct: async (p, id) => {
       const row = {
         name: p.name, category: p.category, unit: p.unit, price: p.price, cost: p.cost,

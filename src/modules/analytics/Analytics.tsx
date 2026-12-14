@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { BedDouble, CircleAlert, ClipboardList, IndianRupee, Package, ReceiptText } from 'lucide-react'
+import { BedDouble, CircleAlert, ClipboardList, IndianRupee, ReceiptText } from 'lucide-react'
 import { PageHead } from '../../components/Layout'
 import { Card, DataTable, DateFilter, Stat } from '../../components/ui'
 import { useStore } from '../../store/store'
-import { bedOccupancy, billTotals, lowStock, lookup } from '../../lib/domain'
+import { bedOccupancy, billTotals, lookup } from '../../lib/domain'
 import { inRange, makeRange, money, sum } from '../../lib/utils'
 import { CollectionChart, PaymentSplit } from '../dashboard/widgets'
 import type { BillItemKind } from '../../types'
@@ -24,7 +24,6 @@ export default function Analytics() {
   const visits = db.opdVisits.filter((v) => inRange(v.date, range) && v.status !== 'Cancelled')
   const admissions = db.admissions.filter((a) => inRange(a.admittedAt.slice(0, 10), range)).length
   const occ = bedOccupancy(db)
-  const low = lowStock(db)
 
   const bySource = (['OPD', 'IPD'] as const).map((s) => ({ source: s, count: live.filter((x) => x.bill.source === s).length, total: sum(live.filter((x) => x.bill.source === s), (x) => x.t.total) }))
 
@@ -35,17 +34,16 @@ export default function Analytics() {
 
   return (
     <>
-      <PageHead description="Revenue, occupancy and stock insights">
+      <PageHead description="Revenue and occupancy insights">
         <DateFilter value={range} onChange={setRange} allowAll />
       </PageHead>
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <Stat icon={ReceiptText} label="Total billed" value={money(billed)} hint={`${live.length} bill(s)`} />
         <Stat icon={IndianRupee} accent="green" label="Received" value={money(received)} tone="success" />
         <Stat icon={CircleAlert} accent="red" label="Outstanding" value={money(outstanding)} tone={outstanding > 0 ? 'danger' : 'success'} />
         <Stat icon={ClipboardList} accent="navy" label="OPD visits" value={visits.length} />
         <Stat icon={BedDouble} label="Admissions" value={admissions} hint={`${occ.occupied}/${occ.total} beds occupied`} />
-        <Stat icon={Package} accent="amber" label="Low stock" value={low.length} tone={low.length ? 'danger' : 'success'} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
@@ -55,7 +53,7 @@ export default function Analytics() {
         <PaymentSplit payments={db.payments.filter((p) => inRange(p.date, range))} label={range.key === 'all' ? 'all time' : 'in period'} />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid gap-4 lg:grid-cols-2">
         <Card title="Revenue by source" flush>
           <DataTable rows={bySource} rowKey={(r) => r.source} empty="No bills in this period." columns={[
             { header: 'Source', cell: (r) => r.source },
@@ -67,13 +65,6 @@ export default function Analytics() {
           <DataTable rows={kindTotals} rowKey={(r) => r.kind} empty="No charges in this period." columns={[
             { header: 'Category', cell: (r) => r.kind },
             { header: 'Amount', className: 'text-right', cell: (r) => money(r.total) },
-          ]} />
-        </Card>
-        <Card title="Low stock items" flush>
-          <DataTable rows={low} rowKey={(p) => p.id} empty="All products above reorder level." columns={[
-            { header: 'Product', cell: (p) => p.name },
-            { header: 'Stock', className: 'text-right', cell: (p) => <span className="font-semibold text-danger">{p.stockQty} {p.unit}</span> },
-            { header: 'Reorder at', className: 'text-right', cell: (p) => p.reorderLevel },
           ]} />
         </Card>
       </div>

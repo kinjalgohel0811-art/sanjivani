@@ -1050,3 +1050,57 @@ begin
     alter publication supabase_realtime add table public.change_log;
   end if;
 end $$;
+
+-- ========== FILE: 0012_follow_up.sql ==========
+-- Next follow-up date on OPD visits and admissions, and a log of the WhatsApp reminders
+-- sent for them. Runs after 0011. Existing data is not touched.
+set search_path = public;
+
+alter table opd_visits add column if not exists follow_up date;
+alter table admissions add column if not exists follow_up date;
+create index if not exists opd_visits_follow_up_idx on opd_visits (follow_up) where follow_up is not null;
+create index if not exists admissions_follow_up_idx on admissions (follow_up) where follow_up is not null;
+
+-- One row per message, so a reminder is sent once. A changed date gets a new reminder.
+create table if not exists followup_log (
+  id                  bigint generated always as identity primary key,
+  source_id           text not null,
+  follow_up           date not null,
+  patient_id          text not null references patients (id),
+  channel             text not null default 'whatsapp',
+  template_name       text not null,
+  to_number           text not null,
+  status              text not null check (status in ('pending','sent','failed','skipped','dry_run')),
+  provider_message_id text,
+  error               text,
+  attempts            int not null default 0,
+  created_at          timestamptz not null default now(),
+  updated_at          timestamptz not null default now(),
+  unique (source_id, follow_up, channel)
+);
+alter table followup_log enable row level security;
+revoke all on followup_log from anon, authenticated;
+grant select, insert, update on followup_log to service_role;
+
+-- ========== FILE: 0013_extra_charges.sql ==========
+-- Extra charges: a price list of per-day charges that are ticked onto a bill.
+-- Runs after 0012. Products and old bills are not touched.
+set search_path = public;
+
+create table if not exists charges (
+  id     text primary key default 'CHG-' || substr(gen_random_uuid()::text, 1, 8),
+  name   text not null,
+  rate   numeric(10,2) not null check (rate >= 0),
+  active boolean not null default true
+);
+alter table charges enable row level security;
+drop policy if exists read on charges;
+drop policy if exists manage on charges;
+create policy read   on charges for select using (is_staff());
+create policy manage on charges for all    using (has_module('products')) with check (has_module('products'));
+revoke all on charges from anon, authenticated;
+grant select, insert, update on charges to authenticated;
+grant all on charges to service_role;
+
+drop trigger if exists log_change on charges;
+create trigger log_change after insert or update or delete on charges for each row execute function log_change('id');

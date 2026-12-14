@@ -1,5 +1,5 @@
 import type {
-  Admission, Appointment, AppointmentStatus, Bed, BillItem, Certificate, MovementType, OpdStatus, Patient, PayMethod, Payment,
+  Admission, Appointment, AppointmentStatus, Bed, BillItem, Certificate, Charge, MovementType, OpdStatus, Patient, PayMethod, Payment,
   Prescription, Product, ReferringDoctor, Settings, Ward,
 } from '../types'
 import type { OpdInput, StaffInput } from './actions'
@@ -37,6 +37,8 @@ export interface Api {
   setOpdStatus: (visitId: string, status: OpdStatus) => Promise<true>
   saveAdmission: (input: AdmissionInput) => Promise<string>
   dischargeAdmission: (admissionId: string) => Promise<true>
+  /** The next visit date, or null to remove it. */
+  setFollowUp: (source: 'OPD' | 'IPD', id: string, date: string | null) => Promise<true>
   saveWard: (input: WardInput, id?: string) => Promise<true>
   saveBed: (input: BedInput, id?: string) => Promise<true>
   setBillDiscount: (billId: string, discount: number, reason: string) => Promise<true>
@@ -46,6 +48,8 @@ export interface Api {
   addRefund: (input: RefundInput) => Promise<string>
   reversePayment: (paymentId: string, note: string) => Promise<string>
   saveProduct: (input: ProductInput, id?: string) => Promise<true>
+  saveCharge: (input: Omit<Charge, 'id'>, id?: string) => Promise<true>
+  setChargeActive: (id: string, active: boolean) => Promise<true>
   setProductActive: (id: string, active: boolean) => Promise<true>
   adjustStock: (input: StockInput) => Promise<true>
   savePrescription: (input: PrescriptionInput, id?: string) => Promise<string>

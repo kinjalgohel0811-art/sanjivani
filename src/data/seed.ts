@@ -62,6 +62,13 @@ export const seed = (): DB => {
     { id: 'BED-8', wardId: 'WRD-3', code: 'ICU-02', dailyCharge: 4000, active: true },
   ]
 
+  const charges = [
+    { id: 'CHG-1', name: 'Nursing charge', rate: 500, active: true },
+    { id: 'CHG-2', name: 'Oxygen', rate: 800, active: true },
+    { id: 'CHG-3', name: 'Doctor visit', rate: 600, active: true },
+    { id: 'CHG-4', name: 'Monitor charge', rate: 400, active: true },
+  ]
+
   const products: Product[] = [
     { id: 'PRD-1', name: 'Paracetamol 500mg', category: 'Medicine', unit: 'Strip', price: 25, cost: 15, stockQty: 120, reorderLevel: 30, active: true },
     { id: 'PRD-2', name: 'Amoxicillin 500mg', category: 'Medicine', unit: 'Strip', price: 90, cost: 60, stockQty: 24, reorderLevel: 25, active: true },
@@ -86,6 +93,7 @@ export const seed = (): DB => {
     bills: [],
     payments: [],
     products,
+    charges,
     movements: [],
     prescriptions: [],
     certificates: [],

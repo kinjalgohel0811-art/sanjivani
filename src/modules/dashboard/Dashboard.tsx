@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
-  BedDouble, CalendarDays, CircleAlert, ClipboardList, IndianRupee, Package, Plus, UserPlus, Wallet,
+  BedDouble, CalendarDays, CircleAlert, ClipboardList, IndianRupee, Plus, UserPlus, Wallet,
 } from 'lucide-react'
 import { Card, DateFilter, DataTable, Person, Stat, StatusBadge } from '../../components/ui'
 import { useStore, useUser } from '../../store/store'
-import { bedOccupancy, billTotals, lowStock, lookup } from '../../lib/domain'
+import { bedOccupancy, billTotals, lookup } from '../../lib/domain'
 import { fmtDate, fmtDateTime, fmtTime, inRange, makeRange, money, sum, today } from '../../lib/utils'
 import type { Appointment, OpdVisit } from '../../types'
 import PatientForm from '../patients/PatientForm'
@@ -31,7 +31,6 @@ export default function Dashboard() {
   const beds = bedOccupancy(db)
   const revenue = sum(db.payments.filter((p) => p.date === t), (p) => p.amount)
   const outstanding = sum(db.bills, (b) => Math.max(0, billTotals(db, b).outstanding))
-  const low = lowStock(db)
   const recentPatients = db.patients.slice().sort((a, b) => b.registeredOn.localeCompare(a.registeredOn) || b.id.localeCompare(a.id)).slice(0, 5)
   const recentPayments = db.payments.slice().sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id)).slice(0, 5)
   const activity = db.audit.slice(0, 6)
@@ -45,7 +44,6 @@ export default function Dashboard() {
           [CalendarDays, `${liveAppts.length} appointments today`],
           [ClipboardList, `${todaysVisits.length} OPD visits · ${waiting} waiting`],
           [BedDouble, `${beds.occupied}/${beds.total} beds occupied`],
-          [Package, `${low.length} low-stock item(s)`],
         ]}
       >
         {can('patients') && <HeroButton icon={UserPlus} onClick={() => setModal('patient')}>Add patient</HeroButton>}
@@ -53,13 +51,12 @@ export default function Dashboard() {
         {can('opd') && <HeroButton primary icon={ClipboardList} onClick={() => setModal('opd')}>Start OPD visit</HeroButton>}
       </Hero>
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <Stat icon={CalendarDays} label="Today's appointments" value={liveAppts.length} hint={`${todaysAppts.filter((a) => a.cancelled).length} cancelled`} />
         <Stat icon={ClipboardList} accent="navy" label="OPD visits today" value={todaysVisits.length} hint={`${waiting} waiting`} />
         <Stat icon={BedDouble} accent="green" label="Beds occupied / free" value={`${beds.occupied} / ${beds.free}`} hint={`${beds.total} active beds`} />
         <Stat icon={IndianRupee} accent="green" label="Revenue today" value={money(revenue)} hint={`${db.payments.filter((p) => p.date === t).length} payment(s)`} />
         <Stat icon={CircleAlert} accent="red" label="Outstanding" value={money(outstanding)} hint={`${db.bills.filter((b) => billTotals(db, b).outstanding > 0).length} open bills`} tone={outstanding > 0 ? 'danger' : 'success'} />
-        <Stat icon={Package} accent="amber" label="Low stock" value={low.length} hint={low.length ? low.slice(0, 2).map((p) => p.name).join(', ') : 'All above reorder level'} tone={low.length ? 'danger' : 'success'} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">

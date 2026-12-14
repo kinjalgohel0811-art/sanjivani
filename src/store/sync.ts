@@ -36,6 +36,7 @@ const TABLES: Table[] = [
   { name: 'bill_events', order: 'id' },
   { name: 'payments', order: 'id' },
   { name: 'products', order: 'id' },
+  { name: 'charges', order: 'name', optional: true },
   { name: 'stock_movements', order: 'id' },
   // Not `image`: it is a large PNG of the same handwriting that `strokes` already holds.
   { name: 'prescriptions', order: 'id', columns: 'id,source,source_id,patient_id,doctor_id,date,kind,strokes,notes,created_at,updated_at' },

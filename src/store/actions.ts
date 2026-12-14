@@ -1,7 +1,7 @@
 import {
   ROLE_LABEL,
   type Admission, type Appointment, type AppointmentStatus, type Bed, type BillItem, type Certificate, type DB,
-  type MovementType, type OpdStatus, type PayMethod, type OpdVisit, type Patient, type Payment, type Prescription, type Product,
+  type Charge, type MovementType, type OpdStatus, type PayMethod, type OpdVisit, type Patient, type Payment, type Prescription, type Product,
   type ReferringDoctor, type Role, type Settings, type Ward,
 } from '../types'
 import { nowStamp, today } from '../lib/utils'
@@ -181,6 +181,13 @@ export const dischargeAdmission = (db: DB, userId: string, admissionId: string) 
   audit(db, userId, 'Patient discharged', `${admissionId} after ${admissionDays(a)} day(s)`)
 }
 
+export const setFollowUp = (db: DB, userId: string, source: 'OPD' | 'IPD', id: string, date: string | null) => {
+  const record = (source === 'OPD' ? db.opdVisits : db.admissions).find((x) => x.id === id)
+  if (!record) return
+  record.followUpDate = date ?? undefined
+  audit(db, userId, 'Follow-up', `${id}: ${date ?? 'removed'}`)
+}
+
 export const saveWard = (db: DB, userId: string, input: Omit<Ward, 'id'> & { id?: string }, id?: string) => {
   const { id: _ignored, ...rest } = input
   const prev = id ? db.wards.find((w) => w.id === id) : undefined
@@ -291,6 +298,20 @@ export const reversePayment = (db: DB, userId: string, paymentId: string, note: 
     throw new Error('Part of this money has already been refunded.')
   }
   return giveBack(db, userId, p.billId, p.amount, p.method, p.reference, note.trim(), paymentId)
+}
+
+export const saveCharge = (db: DB, userId: string, input: Omit<Charge, 'id'>, id?: string) => {
+  const prev = id ? db.charges.find((c) => c.id === id) : undefined
+  if (prev) Object.assign(prev, input)
+  else db.charges.push({ ...input, id: `CHG-${++db.seq.misc}` })
+  audit(db, userId, prev ? 'Charge updated' : 'Charge added', `${input.name}: ₹${input.rate} per day`)
+}
+
+export const setChargeActive = (db: DB, userId: string, id: string, active: boolean) => {
+  const c = db.charges.find((x) => x.id === id)
+  if (!c) return
+  c.active = active
+  audit(db, userId, active ? 'Charge turned on' : 'Charge turned off', c.name)
 }
 
 export const saveProduct = (db: DB, userId: string, input: Omit<Product, 'id'> & { id?: string }, id?: string) => {

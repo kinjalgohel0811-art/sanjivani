@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, BedDouble, FileSignature, FileText, LogOut, Save, Wallet } from 'lucide-react'
 import { PageHead } from '../../components/Layout'
 import { Button, Card, Confirm, Field, Info, Modal, Segmented, StatusBadge } from '../../components/ui'
+import FollowUpCard from '../../components/FollowUpCard'
 import { useStore } from '../../store/store'
 import { admissionDays, bedCharges, billTotals, lookup } from '../../lib/domain'
 import { fmtDateTime, money } from '../../lib/utils'
@@ -98,6 +99,7 @@ export default function AdmissionDetail() {
         </div>
 
         <div className="space-y-4">
+          <FollowUpCard source="IPD" id={admission.id} date={admission.followUpDate} />
           <Card title="Room charges">
             <dl className="space-y-2 text-sm">
               {roomLines.map((r, i) => (

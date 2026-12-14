@@ -112,6 +112,8 @@ export interface Admission {
   status: AdmissionStatus
   /** Printed as YES/NO on the discharge summary; absent on older rows and demo data. */
   mediclaim?: boolean
+  /** Next visit date; the patient is reminded the day before. */
+  followUpDate?: string
   /** Daily rates that applied before a bed change: `rate` covered each day before `until`. */
   pastCharges?: { until: string; rate: number }[]
   createdBy: string
@@ -143,12 +145,16 @@ export interface OpdVisit {
   notes: string
   consultationFee: number
   billId?: string
+  /** Next visit date; the patient is reminded the day before. */
+  followUpDate?: string
 }
 
 export type BillSource = 'OPD' | 'IPD'
 export type BillItemKind = 'Consultation' | 'Room' | 'Pharmacy' | 'Procedure' | 'Other'
 
 export interface BillItem { id: string; kind: BillItemKind; description: string; qty: number; rate: number; productId?: string; /** Stock was deducted when this line was billed. */ stockTaken?: boolean }
+/** An extra charge from the price list, billed per day. */
+export interface Charge { id: string; name: string; rate: number; active: boolean }
 export interface BillEvent { at: string; by: string; note: string }
 
 export interface Bill {
@@ -314,6 +320,7 @@ export interface DB {
   bills: Bill[]
   payments: Payment[]
   products: Product[]
+  charges: Charge[]
   movements: StockMovement[]
   prescriptions: Prescription[]
   certificates: Certificate[]

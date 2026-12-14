@@ -1,7 +1,7 @@
-// WhatsApp appointment reminders. Once per day, for every appointment dated
-// tomorrow in Asia/Kolkata that is not cancelled, send the patient one Meta
-// WhatsApp Cloud API template message. Each attempt is claimed in reminder_log
-// so a message is sent at most once, and every outcome is recorded for audit.
+// WhatsApp reminders. Once per day, for every appointment, and every OPD or IPD
+// follow-up, dated tomorrow in Asia/Kolkata, send the patient one Meta WhatsApp
+// Cloud API template message. Each attempt is claimed in reminder_log or
+// followup_log so a message is sent at most once, and every outcome is recorded.
 import { createClient } from '@supabase/supabase-js'
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
@@ -77,12 +77,11 @@ function maskNumber(value) {
 }
 
 /** Send one template message via the Meta WhatsApp Cloud API. Throws on any non-2xx. */
-async function sendTemplate(to, params) {
+async function sendTemplate(to, templateName, params) {
   const base = process.env.WHATSAPP_API_BASE || 'https://graph.facebook.com'
   const version = process.env.WHATSAPP_GRAPH_VERSION || 'v21.0'
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID
   const token = process.env.WHATSAPP_ACCESS_TOKEN
-  const templateName = process.env.WHATSAPP_TEMPLATE_NAME || 'appointment_reminder'
   const language = process.env.WHATSAPP_TEMPLATE_LANG || 'en'
 
   const url = `${base}/${version}/${phoneNumberId}/messages`
@@ -163,52 +162,69 @@ export async function runReminders({ dryRun, date, appointmentId } = {}) {
   const { data: appointments, error } = await query
   if (error) throw new Error(error.message)
 
-  const list = appointments ?? []
+  const first = (value) => (Array.isArray(value) ? value[0] : value)
+
+  const jobs = (appointments ?? []).map((a) => ({
+    id: a.id, patientId: a.patient_id, patient: first(a.patients), template: templateName,
+    log: 'reminder_log', conflict: 'appointment_id,channel', key: { appointment_id: a.id },
+    params: (name) => [name, hospitalName, formatDateIST(a.date), formatTimeIST(a.time), hospitalPhone],
+  }))
+
+  if (!appointmentId) {
+    // A patient gets one message for the day, even with an appointment and a follow-up.
+    const told = new Set(jobs.map((j) => j.patientId))
+    const followTemplate = process.env.WHATSAPP_FOLLOWUP_TEMPLATE_NAME || 'followup_reminder'
+    const visits = await Promise.all([
+      supabase.from('opd_visits').select('id, patient_id, patients(name, mobile)').eq('follow_up', target).neq('status', 'Cancelled'),
+      supabase.from('admissions').select('id, patient_id, patients(name, mobile)').eq('follow_up', target),
+    ])
+    for (const found of visits) {
+      // Without migration 0012 there are no follow-ups; appointment reminders still go out.
+      if (found.error) {
+        console.error(`[reminders] follow-ups not read: ${found.error.message}`)
+        continue
+      }
+      for (const v of found.data ?? []) {
+        if (told.has(v.patient_id)) continue
+        told.add(v.patient_id)
+        jobs.push({
+          id: v.id, patientId: v.patient_id, patient: first(v.patients), template: followTemplate,
+          log: 'followup_log', conflict: 'source_id,follow_up,channel', key: { source_id: v.id, follow_up: target },
+          params: (name) => [name, hospitalName, formatDateIST(target), hospitalPhone],
+        })
+      }
+    }
+  }
+
   let sent = 0
   let skipped = 0
   let failed = 0
 
-  for (const appointment of list) {
+  for (const job of jobs) {
     try {
-      const patient = Array.isArray(appointment.patients) ? appointment.patients[0] : appointment.patients
-      const to = normaliseMobile(patient?.mobile)
+      const to = normaliseMobile(job.patient?.mobile)
       if (!to) {
         skipped += 1
-        console.log(`[reminders] ${appointment.id} skipped: invalid mobile number`)
+        console.log(`[reminders] ${job.id} skipped: invalid mobile number`)
         continue
       }
 
-      // Claim the send first. A conflict means this appointment was already handled
+      // Claim the send first. A conflict means this one was already handled
       // for this channel, so we never send twice.
       const { data: claimed, error: claimError } = await supabase
-        .from('reminder_log')
+        .from(job.log)
         .upsert(
-          {
-            appointment_id: appointment.id,
-            patient_id: appointment.patient_id,
-            channel,
-            template_name: templateName,
-            to_number: to,
-            status: 'pending',
-          },
-          { onConflict: 'appointment_id,channel', ignoreDuplicates: true },
+          { ...job.key, patient_id: job.patientId, channel, template_name: job.template, to_number: to, status: 'pending' },
+          { onConflict: job.conflict, ignoreDuplicates: true },
         )
         .select()
         .maybeSingle()
       if (claimError) throw new Error(claimError.message)
       if (!claimed) {
         skipped += 1
-        console.log(`[reminders] ${appointment.id} skipped: already handled (${maskNumber(to)})`)
+        console.log(`[reminders] ${job.id} skipped: already handled (${maskNumber(to)})`)
         continue
       }
-
-      const params = [
-        patient?.name ?? '',
-        hospitalName,
-        formatDateIST(appointment.date),
-        formatTimeIST(appointment.time),
-        hospitalPhone,
-      ]
 
       let status = 'failed'
       let providerMessageId = null
@@ -216,22 +232,22 @@ export async function runReminders({ dryRun, date, appointmentId } = {}) {
 
       if (effectiveDryRun) {
         status = 'dry_run'
-        console.log(`[reminders] ${appointment.id} dry_run (${maskNumber(to)})`)
+        console.log(`[reminders] ${job.id} dry_run (${maskNumber(to)})`)
       } else {
         try {
-          const result = await sendTemplate(to, params)
+          const result = await sendTemplate(to, job.template, job.params(job.patient?.name ?? ''))
           status = 'sent'
           providerMessageId = result?.messages?.[0]?.id ?? null
-          console.log(`[reminders] ${appointment.id} sent (${maskNumber(to)})`)
+          console.log(`[reminders] ${job.id} sent (${maskNumber(to)})`)
         } catch (sendError) {
           status = 'failed'
           errorText = String(sendError?.message ?? sendError)
-          console.error(`[reminders] ${appointment.id} failed (${maskNumber(to)}): ${errorText}`)
+          console.error(`[reminders] ${job.id} failed (${maskNumber(to)}): ${errorText}`)
         }
       }
 
       const { error: updateError } = await supabase
-        .from('reminder_log')
+        .from(job.log)
         .update({
           status,
           provider_message_id: providerMessageId,
@@ -245,11 +261,11 @@ export async function runReminders({ dryRun, date, appointmentId } = {}) {
       if (status === 'failed') failed += 1
       else sent += 1
     } catch (rowError) {
-      // Isolate each appointment: one bad row must not stop the batch.
+      // Isolate each message: one bad row must not stop the batch.
       failed += 1
-      console.error(`[reminders] ${appointment.id} crashed: ${rowError?.message ?? rowError}`)
+      console.error(`[reminders] ${job.id} crashed: ${rowError?.message ?? rowError}`)
     }
   }
 
-  return { date: target, scanned: list.length, sent, skipped, failed, dryRun: effectiveDryRun }
+  return { date: target, scanned: jobs.length, sent, skipped, failed, dryRun: effectiveDryRun }
 }

@@ -10,7 +10,7 @@ const ROLE_ICON: Record<Role, LucideIcon> = { admin: ShieldCheck, receptionist: 
 const HIGHLIGHTS: [LucideIcon, string, string][] = [
   [ClipboardList, 'Front desk', 'Registration, appointments and OPD tokens'],
   [BedDouble, 'OPD & IPD', 'Consultations, beds, admissions and discharge'],
-  [Pill, 'Pharmacy & billing', 'Stock, bills, payments and live balances'],
+  [Pill, 'Billing', 'Bills, extra charges, payments and live balances'],
 ]
 
 export default function Login() {

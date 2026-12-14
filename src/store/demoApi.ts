@@ -1,7 +1,7 @@
 import type { DB } from '../types'
 import type { Api } from './api'
 import {
-  addBillItem, addPayment, addReferralPayout, addRefund, adjustStock, reversePayment, cancelAppointment, changeOwnPassword, dischargeAdmission, removeBillItem,
+  addBillItem, addPayment, addReferralPayout, addRefund, adjustStock, reversePayment, cancelAppointment, changeOwnPassword, dischargeAdmission, removeBillItem, setFollowUp, saveCharge, setChargeActive,
   resetPassword, saveAdmission, saveAppointment, saveBed, saveCertificate, saveOpdVisit, savePatient, savePrescription,
   saveProduct, saveReferringDoctor, saveSettings, saveStaff, saveWard, setAppointmentStatus, setBillDiscount, setOpdStatus,
   setProductActive, setReferralCut, setStaffActive, startOpdVisit,
@@ -28,6 +28,9 @@ export const demoApi = (commit: Commit, userId: () => string): Api => {
     setOpdStatus: (visitId, status) => run((d, me) => setOpdStatus(d, me, visitId, status)),
     saveAdmission: async (input) => commit((d) => saveAdmission(d, userId(), input)),
     dischargeAdmission: (id) => run((d, me) => dischargeAdmission(d, me, id)),
+    saveCharge: (input, id) => run((d, me) => saveCharge(d, me, input, id)),
+    setChargeActive: (id, active) => run((d, me) => setChargeActive(d, me, id, active)),
+    setFollowUp: (source, id, date) => run((d, me) => setFollowUp(d, me, source, id, date)),
     saveWard: (input, id) => run((d, me) => saveWard(d, me, input, id)),
     saveBed: (input, id) => run((d, me) => saveBed(d, me, input, id)),
     setBillDiscount: (billId, discount, reason) => run((d, me) => setBillDiscount(d, me, billId, discount, reason)),

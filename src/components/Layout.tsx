@@ -8,7 +8,7 @@ import { useStore, useUser } from '../store/store'
 import { MODULE_LABEL } from '../data/permissions'
 import { ROLE_LABEL, type ModuleKey } from '../types'
 import { Avatar, Button, Field, FormError, IconButton, Logo, Modal, SearchBox } from './ui'
-import { billTotals, lowStock, passwordProblem } from '../lib/domain'
+import { billTotals, passwordProblem } from '../lib/domain'
 import { cx, matches, today } from '../lib/utils'
 
 export const NAV: { key: ModuleKey; to: string; icon: LucideIcon; group: string }[] = [
@@ -19,7 +19,7 @@ export const NAV: { key: ModuleKey; to: string; icon: LucideIcon; group: string 
   { key: 'opd', to: '/opd', icon: ClipboardList, group: 'Clinical' },
   { key: 'ipd', to: '/ipd', icon: BedDouble, group: 'Clinical' },
   { key: 'certificates', to: '/certificates', icon: Award, group: 'Clinical' },
-  { key: 'products', to: '/products', icon: Package, group: 'Pharmacy' },
+  { key: 'products', to: '/charges', icon: Package, group: 'Finance' },
   { key: 'billing', to: '/billing', icon: ReceiptText, group: 'Finance' },
   { key: 'payments', to: '/payments', icon: Wallet, group: 'Finance' },
   { key: 'analytics', to: '/analytics', icon: BarChart3, group: 'Finance' },
@@ -125,7 +125,6 @@ function Notifications() {
   if (can('appointments')) add(db.appointments.filter((a) => a.date === today() && a.status === 'Booked').length, 'appointment(s) booked today', '/appointments')
   if (can('billing')) add(db.bills.filter((b) => billTotals(db, b).outstanding > 0).length, 'bill(s) with outstanding balance', '/billing?filter=Outstanding')
   if (can('ipd')) add(db.admissions.filter((a) => a.status === 'Admitted').length, 'active admission(s)', '/ipd')
-  if (can('products')) add(lowStock(db).length, 'product(s) at or below reorder level', '/products')
 
   return (
     <div ref={ref} className="relative">

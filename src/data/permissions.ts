@@ -3,7 +3,7 @@ import type { ModuleKey, Role } from '../types'
 export const MODULE_LABEL: Record<ModuleKey, string> = {
   dashboard: 'Dashboard', patients: 'Patients', appointments: 'Appointments',
   opd: 'OPD', ipd: 'IPD', certificates: 'Certificates', referrals: 'Referring Doctors',
-  billing: 'Billing', payments: 'Payments', products: 'Products',
+  billing: 'Billing', payments: 'Payments', products: 'Extra Charges',
   analytics: 'Reports & Analytics', staff: 'Staff', settings: 'Settings',
 }
 export const ALL_MODULES = Object.keys(MODULE_LABEL) as ModuleKey[]

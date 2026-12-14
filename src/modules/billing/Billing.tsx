@@ -4,10 +4,10 @@ import { ArrowLeft, CircleAlert, CircleCheck, Download, Eye, Pencil, Plus, Recei
 import { PageHead } from '../../components/Layout'
 import { Actions, Button, Card, DataTable, DateFilter, Field, FormError, IconButton, Info, Modal, SearchBox, Select, Stat, StatusBadge, Toolbar, Person, Badge } from '../../components/ui'
 import { useStore, useUser } from '../../store/store'
-import { billTotals, lookup } from '../../lib/domain'
+import { admissionDays, billTotals, lookup } from '../../lib/domain'
 import { invoicePdf, receiptPdf } from '../../lib/pdf'
 import { fmtDate, fmtDateTime, inRange, makeRange, matches, money, sum } from '../../lib/utils'
-import type { Bill, BillItemKind, PayMethod, Payment } from '../../types'
+import type { Bill, PayMethod, Payment } from '../../types'
 import PaymentForm from '../payments/PaymentForm'
 
 export default function Billing() {
@@ -105,49 +105,65 @@ function DiscountModal({ bill, onClose }: { bill: Bill; onClose: () => void }) {
   )
 }
 
+/** Tick the extra charges to add; each is billed per day. */
 function ChargeModal({ bill, onClose }: { bill: Bill; onClose: () => void }) {
   const { db, act, toast } = useStore()
-  const [kind, setKind] = useState<BillItemKind>('Pharmacy')
-  const [productId, setProductId] = useState('')
-  const [description, setDescription] = useState('')
-  const [qty, setQty] = useState('1')
-  const [rate, setRate] = useState('')
+  const admission = bill.source === 'IPD' ? db.admissions.find((a) => a.id === bill.sourceId) : undefined
+  const stay = String(admission ? admissionDays(admission) : 1)
+  const list = db.charges.filter((c) => c.active).sort((a, b) => a.name.localeCompare(b.name))
+  /** Days typed for each ticked charge. */
+  const [picked, setPicked] = useState<Record<string, string>>({})
+  const [other, setOther] = useState({ name: '', rate: '', days: stay })
   const [error, setError] = useState('')
+  const [adding, setAdding] = useState(false)
 
-  const pickProduct = (id: string) => {
-    setProductId(id)
-    const p = db.products.find((x) => x.id === id)
-    if (p) { setDescription(p.name); setRate(String(p.price)); setKind('Pharmacy') }
-  }
+  const lines = list.filter((c) => c.id in picked).map((c) => ({ description: c.name, qty: Number(picked[c.id]), rate: c.rate }))
+  if (other.name.trim()) lines.push({ description: other.name.trim(), qty: Number(other.days), rate: Number(other.rate) })
+  const total = lines.reduce((n, x) => n + (x.qty > 0 && x.rate > 0 ? x.qty * x.rate : 0), 0)
+
+  const tick = (id: string) => setPicked(({ [id]: days, ...rest }) => (days === undefined ? { ...rest, [id]: stay } : rest))
 
   const submit = async () => {
-    const q = Number(qty), r = Number(rate)
-    if (!description.trim()) return setError('Enter a description.')
-    if (!(q > 0)) return setError('Quantity must be greater than zero.')
-    if (!(r >= 0)) return setError('Enter a valid rate.')
-    if (!(await act((api) => api.addBillItem(bill.id, { kind, description: description.trim(), qty: q, rate: r, productId: productId || undefined })))) return
-    toast('Charge added')
+    if (adding) return
+    if (!lines.length) return setError('Tick at least one charge.')
+    if (lines.some((x) => !(x.qty > 0))) return setError('Enter the number of days for each charge.')
+    if (other.name.trim() && !(other.rate !== '' && Number(other.rate) >= 0)) return setError('Enter the amount for the other charge.')
+    setAdding(true)
+    for (const line of lines) {
+      if (!(await act((api) => api.addBillItem(bill.id, { kind: 'Other', ...line })))) return setAdding(false)
+    }
+    toast(`${lines.length} charge(s) added`)
     onClose()
   }
 
   return (
-    <Modal title={`Add charge · ${bill.id}`} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={submit}>Add charge</Button></>}>
+    <Modal title={`Add charges · ${bill.id}`} subtitle="Tick the charges and set the number of days." onClose={onClose}
+      footer={<><span className="mr-auto text-sm font-semibold">Total {money(total)}</span><Button onClick={onClose}>Cancel</Button><Button variant="primary" onClick={submit}>Add to bill</Button></>}>
       <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); submit() }}>
-        <Field label="From product list (optional)">
-          <select className="input" value={productId} onChange={(e) => pickProduct(e.target.value)}>
-            <option value="">Custom charge</option>
-            {db.products.filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>{p.name} — {money(p.price)}</option>)}
-          </select>
-        </Field>
-        <Field label="Type">
-          <select className="input" value={kind} onChange={(e) => setKind(e.target.value as BillItemKind)}>
-            {(['Pharmacy', 'Procedure', 'Other'] as BillItemKind[]).map((k) => <option key={k}>{k}</option>)}
-          </select>
-        </Field>
-        <Field label="Description" required><input className="input" value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Quantity" required hint={productId ? `${db.products.find((p) => p.id === productId)?.stockQty ?? 0} in stock` : undefined}><input type="number" min={1} className="input" value={qty} onChange={(e) => setQty(e.target.value)} /></Field>
-          <Field label="Rate (₹)" required><input type="number" min={0} className="input" value={rate} onChange={(e) => setRate(e.target.value)} /></Field>
+        {!list.length && <p className="text-sm text-muted">No extra charges yet. Add them under Extra Charges.</p>}
+        <ul className="max-h-64 divide-y divide-line overflow-y-auto">
+          {list.map((c) => (
+            <li key={c.id} className="flex items-center gap-3 py-2 text-sm">
+              <label className="flex flex-1 cursor-pointer items-center gap-2">
+                <input type="checkbox" checked={c.id in picked} onChange={() => tick(c.id)} />
+                <span className="flex-1">
+                  {c.name} <span className="text-muted">· {money(c.rate)}/day</span>
+                  {bill.items.some((i) => i.description === c.name) && <span className="ml-1 text-xs text-primary">already on bill</span>}
+                </span>
+              </label>
+              {c.id in picked && (
+                <>
+                  <input type="number" min={1} aria-label={`Days of ${c.name}`} className="input h-8 w-20" value={picked[c.id]} onChange={(e) => setPicked((x) => ({ ...x, [c.id]: e.target.value }))} />
+                  <span className="w-20 text-right font-medium">{money(c.rate * (Number(picked[c.id]) || 0))}</span>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+        <div className="grid grid-cols-4 gap-3 border-t border-line pt-3">
+          <Field label="Other charge (optional)" className="col-span-2"><input className="input" value={other.name} onChange={(e) => setOther({ ...other, name: e.target.value })} /></Field>
+          <Field label="₹ per day"><input type="number" min={0} className="input" value={other.rate} onChange={(e) => setOther({ ...other, rate: e.target.value })} /></Field>
+          <Field label="Days"><input type="number" min={1} className="input" value={other.days} onChange={(e) => setOther({ ...other, days: e.target.value })} /></Field>
         </div>
         <FormError>{error}</FormError>
         <button type="submit" hidden />

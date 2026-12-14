@@ -22,7 +22,8 @@ const loadDemo = (): DB => {
     const raw = localStorage.getItem(DB_KEY)
     if (raw) {
       const parsed = JSON.parse(raw) as DB
-      if (parsed.version === DB_VERSION) return parsed
+      // Sample data saved before extra charges existed gets the sample charges.
+      if (parsed.version === DB_VERSION) return { ...parsed, charges: parsed.charges ?? seed().charges }
     }
   } catch {
     // corrupt or unavailable storage: fall back to fresh demo data

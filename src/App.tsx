@@ -19,7 +19,7 @@ import Certificates from './modules/certificates/Certificates'
 import CertificateEditor from './modules/certificates/CertificateEditor'
 import Billing, { BillDetail } from './modules/billing/Billing'
 import Payments from './modules/payments/Payments'
-import Products from './modules/products/Products'
+import Charges from './modules/charges/Charges'
 import Analytics from './modules/analytics/Analytics'
 import Staff from './modules/staff/Staff'
 import Settings from './modules/settings/Settings'
@@ -90,7 +90,7 @@ export default function App() {
           <Route path="/billing" element={guard('billing', <Billing />)} />
           <Route path="/billing/:id" element={guard('billing', <BillDetail />)} />
           <Route path="/payments" element={guard('payments', <Payments />)} />
-          <Route path="/products" element={guard('products', <Products />)} />
+          <Route path="/charges" element={guard('products', <Charges />)} />
           <Route path="/analytics" element={guard('analytics', <Analytics />)} />
           <Route path="/staff" element={guard('staff', <Staff />)} />
           <Route path="/settings" element={guard('settings', <Settings />)} />
